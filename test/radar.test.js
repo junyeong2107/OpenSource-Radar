@@ -135,3 +135,98 @@ test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초�
   const unauthorized=await worker.fetch(new Request("https://radar.test/api/write",{method:"POST",headers:{origin:"https://untrusted.test"}}),{DB:db});
   assert.equal(unauthorized.status,403);
 });
+
+test("서버 필터, 페이지 경계, 보고서 검색, 아이디어·실행 기록과 집계",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  const saved=await call(db,"/api/write",sample);
+  assert.ok(saved.res.ok);
+  const dashboard=await call(db,"/api/dashboard?days=1");
+  assert.ok(dashboard.res.ok, JSON.stringify(dashboard.data));
+  assert.equal(dashboard.data.projects,2);
+  assert.equal(dashboard.data.insufficient,2);
+  assert.equal(dashboard.data.reports.length,1);
+  assert.equal(dashboard.data.discovery.length,8);
+  const first=(await call(db,"/api/projects?limit=1")).data;
+  const second=(await call(db,"/api/projects?limit=1&page=2")).data;
+  assert.equal(first.total,2);
+  assert.equal(first.hasNext,true);
+  assert.equal(second.hasNext,false);
+  assert.notEqual(first.items[0].id,second.items[0].id);
+  assert.equal((await call(db,"/api/projects?limit=51")).res.status,400);
+  assert.equal((await call(db,"/api/projects?limit=1&page=3")).data.total,2);
+  assert.equal((await call(db,"/api/projects?view=trending")).data.total,0);
+  assert.equal((await call(db,"/api/projects?language=JAVA&minStars=10&minForks=3")).data.total,1);
+  assert.equal((await call(db,"/api/projects?language=JAVA&minStars=11")).data.total,0);
+  const withReport=(await call(db,"/api/projects?reportFrom=2026-12-06&reportTo=2026-12-06")).data;
+  assert.equal(withReport.total,1);
+  assert.equal((await call(db,"/api/projects?reportFrom=2026-12-07")).data.total,0);
+  const {items:previews}= (await call(db,"/api/reports?view=search&language=JAVA&q=검증용")).data;
+  assert.deepEqual(previews.map(r=>r.id),["qa-report"]);
+  assert.equal(previews[0].body,undefined);
+  assert.equal((await call(db,"/api/reports?view=search&language=Python&q=검증용")).data.items.length,0);
+  assert.equal((await call(db,"/api/reports/qa-report")).data.body,"한글 본문");
+  const {items,projects}=(await call(db,"/api/ideas?status=pending")).data;
+  assert.equal(items[0].projectIds[0],projects[0].id);
+  assert.equal((await call(db,"/api/ideas/qa-idea/history")).data.items.length,1);
+  assert.equal((await call(db,"/api/relations")).data.items.length,1);
+  assert.equal((await call(db,"/api/runs")).data.lastSuccess.id,"qa-run");
+});
+
+test("성장 기간 메타데이터, 2시간 경계, 0과 관측 부족을 구별", async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-07T06:00:00Z")});
+  const make=(requestId,observedAt,stars,forks)=>call(db,"/api/write",{schemaVersion:1,requestId,
+    projects:[{repo:"qa/growth",firstPublicAt:"2026-10-01T01:00:00Z",observedAt,stars,forks}]});
+  assert.ok((await make("baseline","2026-12-06T03:00:00Z",10,null)).res.ok);
+  assert.ok((await make("now","2026-12-07T04:00:00Z",10,2)).res.ok);
+  const before=(await call(db,"/api/projects?view=trending&days=1")).data;
+  assert.deepEqual(before.items[0].growth.stars,{delta:0,baselineAt:"2026-12-06T03:00:00.000Z",
+    observedAt:"2026-12-07T04:00:00.000Z",intervalMs:25*3600000,expiresAt:"2026-12-07T06:00:00.000Z"});
+  assert.equal(before.items[0].growth.forks,null);
+  assert.equal((await call(db,"/api/dashboard")).data.increasing,0);
+  t.mock.timers.tick(1);
+  assert.equal((await call(db,"/api/projects?view=trending&days=1")).data.items[0].growth.stars,null);
+});
+
+test("평가·보고서 판본·아이디어 키·결합 방식과 실행 출처 보존",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  assert.ok((await call(db,"/api/write",sample)).res.ok);
+  const write=(requestId,value)=>call(db,"/api/write",{schemaVersion:1,requestId,...value});
+  const project=sample.projects[0].repo;
+  const weights={technical:15,growth:15,application:15,monetization:20,soloFit:15,differentiation:10,licenseMaintenance:10};
+  const evaluationItems=Object.fromEntries(Object.entries(weights).map(([key,score])=>[key,{score,reason:"검증 근거",status:"verified"}]));
+  const complete=await write("full",{projects:[{repo:project,evaluationItems,score:100}]});
+  assert.ok(complete.res.ok,JSON.stringify(complete.data));
+  const projectId=(await call(db,"/api/projects?repo="+encodeURIComponent(project))).data.items[0].id;
+  const detail=()=>call(db,"/api/projects/"+projectId);
+  assert.equal((await detail()).data.project.evaluation.grade,"S");
+  assert.equal((await write("invalid",{projects:[{repo:project,evaluationItems,score:99}]})).res.status,400);
+  assert.ok((await write("partial",{projects:[{repo:project,evaluationItems:{technical:evaluationItems.technical}}]})).res.ok);
+  const partial=(await detail()).data.project;
+  assert.equal(partial.score,null);
+  assert.equal(partial.evaluation.items.growth.score,null);
+  const report={...sample.reports[0],logicalKey:"topic",id:"v1"};
+  assert.ok((await write("v1",{reports:[report]})).res.ok);
+  assert.equal((await write("v2-duplicate",{reports:[{...report,id:"v2"}]})).res.status,409);
+  assert.ok((await write("v2",{reports:[{...report,id:"v2",revisionOf:"v1",publishedAt:"2026-12-07T01:00:00Z"}]})).res.ok);
+  assert.equal((await call(db,"/api/reports/v1")).data.body,report.body);
+  const idea={...sample.ideas[0],logicalKey:"idea-topic"};
+  assert.ok((await write("key",{ideas:[idea]})).res.ok);
+  assert.equal((await write("duplicate-idea",{ideas:[{...idea,id:"other-id"}]})).res.status,409);
+  const combination={...sample.relations[0],title:"또 다른 결합"};
+  assert.ok((await write("options",{relations:[combination]})).res.ok);
+  const options=(await detail()).data.relations.map(x=>x.title);
+  assert.ok(options.includes(combination.title));
+  assert.ok(options.includes(sample.relations[0].title));
+  assert.equal((await call(db,"/api/projects/"+projectId+"?optionsPage=2&limit=1")).data.relations.length,1);
+  const run={...sample.runs[0],id:"scheduled",trigger:"scheduled",schedulerRunId:"scheduler-1",
+    scheduledFor:"2026-12-07T00:00:00Z",startedAt:"2026-12-06T23:59:00Z",publication:"no_update",newCount:0};
+  assert.ok((await write("source",{runs:[run]})).res.ok);
+  const stored=(await call(db,"/api/runs")).data.runs.items.find(r=>r.id==="scheduled");
+  assert.equal(stored.schedulerRunId,"scheduler-1");
+  assert.equal(stored.publication,"no_update");
+  assert.equal(stored.newCount,0);
+});

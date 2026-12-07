@@ -92,6 +92,26 @@ function sources(v) {
     return {url:u.href, label:s.label ? str(s.label,"출처 이름",300) : u.hostname};
   });
 }
+const evaluationWeights = {
+  technical:15, growth:15, application:15, monetization:20,
+  soloFit:15, differentiation:10, licenseMaintenance:10,
+};
+function structuredEvaluation(input) {
+  const value=record(input,"항목별 평가");
+  if (Object.keys(value).some(key=>!own(evaluationWeights,key))) fail("지원하지 않는 평가 항목입니다.");
+  const items=Object.fromEntries(Object.entries(evaluationWeights).map(([key,max])=>{
+    const item=own(value,key)?record(value[key],"평가 항목"):null;
+    const status=item?choice(item.status,["verified","estimated","unverified"],"평가 검증 상태"):"unverified";
+    const score=item?.score==null?null:number(item.score,"항목 점수",max);
+    if ((status==="unverified") !== (score===null)) fail("점수와 평가 검증 상태가 일치하지 않습니다.");
+    const reason=status==="unverified"?str(item?.reason??"","평가 근거"):required(item.reason,"평가 근거",6000);
+    return [key,{status,score,reason}];
+  }));
+  const values=Object.values(items);
+  const total=values.every(item=>item.status==="verified")?values.reduce((sum,item)=>sum+item.score,0):null;
+  const grade=total===null?null:total>=90?"S":total>=80?"A":total>=70?"B":total>=60?"C":"D";
+  return {items,total,grade};
+}
 function projectPatch(v) {
   record(v,"프로젝트");
   const n = {repo:repo(v.repo)};
@@ -104,6 +124,11 @@ function projectPatch(v) {
   for (const key of ["firstPublicAt","discoveredAt","observedAt"]) if (own(v,key)) n[key] = v[key] === null ? null : date(v[key],key);
   for (const key of ["stars","forks"]) if (own(v,key)) n[key] = number(v[key],key,Number.MAX_SAFE_INTEGER);
   for (const key of ["score","applicationScore","monetizationScore"]) if (own(v,key)) n[key] = number(v[key],key,100,false);
+  if (own(v,"evaluationItems")) {
+    n.evaluation=structuredEvaluation(v.evaluationItems);
+    if (own(n,"score") && n.score!==n.evaluation.total) fail("항목별 평가 합계와 총점이 일치하지 않습니다.");
+    n.score=n.evaluation.total;
+  }
   for (const key of ["priority","underrated","watched"]) if (own(v,key)) {
     if (typeof v[key] !== "boolean") fail(key + " 값은 참 또는 거짓이어야 합니다.");
     n[key] = v[key];
@@ -119,6 +144,8 @@ function immutable(v, kind, now) {
     summary:str(v.summary ?? "","보고서 요약",10000), body:str(v.body ?? "","보고서 본문",75000),
     projects:[...new Set(list(v.projects ?? [],"관련 프로젝트",50).map(v => repo(v).toLowerCase()))].sort(),
     sources:sources(v.sources ?? []),
+    ...(v.logicalKey?{logicalKey:id(v.logicalKey,"보고서 동일 주제")}:{}),
+    ...(v.revisionOf?{revisionOf:id(v.revisionOf,"이전 판본")}:{}),
   };
   return {
     id:id(v.id,"실행 기록"), status:choice(v.status,runStatuses,"실행 상태"), at:date(v.at,"실행 시각"),
@@ -126,6 +153,11 @@ function immutable(v, kind, now) {
     gapStart:v.gapStart ? date(v.gapStart,"누락 시작") : null, gapEnd:v.gapEnd ? date(v.gapEnd,"누락 종료") : null,
     newCount:number(v.newCount ?? 0,"신규 프로젝트 수",Number.MAX_SAFE_INTEGER),
     message:str(v.message ?? "","실행 내용"), dataStatus:str(v.dataStatus ?? "","데이터 갱신 상태",200),
+    ...(v.trigger?{trigger:choice(v.trigger,["scheduled","manual","unknown"],"실행 유형")}:{}),
+    ...(v.schedulerRunId?{schedulerRunId:id(v.schedulerRunId,"예약 실행")}:{}),
+    ...Object.fromEntries(["scheduledFor","startedAt","completedAt"].filter(key=>v[key]).map(key=>[key,date(v[key],key)])),
+    ...(own(v,"publication")?{publication:choice(v.publication,["posted","no_update","failed","unknown"],"게시 상태")}:{}),
+    ...(own(v,"reportIds")?{reportIds:[...new Set(list(v.reportIds,"게시 보고서",10).map(x=>id(x,"게시 보고서")))]}:{}),
   };
 }
 async function hash(v) {
@@ -137,25 +169,53 @@ async function write(db, input) {
   if (input.schemaVersion !== 1) fail("schemaVersion은 1이어야 합니다.");
   const requestId = id(input.requestId,"요청");
   for (const key of Object.keys(input)) if (!["schemaVersion","requestId","projects","reports","ideas","relations","runs"].includes(key)) fail("지원하지 않는 입력 항목입니다. " + key);
+  const projects=list(input.projects ?? [],"프로젝트",20).map(projectPatch);
+  const reports=list(input.reports ?? [],"보고서",10);
+  const ideas=list(input.ideas ?? [],"아이디어",25);
+  const relations=list(input.relations ?? [],"결합 관계",25);
+  const runs=list(input.runs ?? [],"실행 기록",25);
+  const names=new Set(projects.map(p=>p.repo.toLowerCase()));
+  for (const entry of [...reports,...ideas]) {
+    record(entry,"등록 항목");
+    if (own(entry,"projects")) for (const name of list(entry.projects,"관련 프로젝트",50)) names.add(repo(name).toLowerCase());
+  }
+  for (const entry of relations) {
+    record(entry,"결합 관계");
+    names.add(repo(entry.from).toLowerCase()); names.add(repo(entry.to).toLowerCase());
+  }
   const digest = await hash(input);
   const now = new Date().toISOString();
   const prep = (sql,...v) => db.prepare(sql).bind(...v);
   const get = (sql,...v) => prep(sql,...v).first();
   for (let attempt = 0; attempt < 4; attempt++) {
-    const prior = await get("SELECT hash FROM writes WHERE id = ?",requestId);
+    const [prev,state]=await db.batch([prep("SELECT hash FROM writes WHERE id=?",requestId),prep("SELECT version FROM radar_state WHERE id=1")]);
+    const prior=prev.results[0];
     if (prior) {
       if (prior.hash !== digest) fail("같은 요청 ID에 다른 내용이 전달됐습니다.",409);
       return {requestId, repeated:true};
     }
-    const {version} = await get("SELECT version FROM radar_state WHERE id = 1");
+    const {version}=state.results[0];
+    const lookup = (sql,values) => prep(sql,JSON.stringify([...values]));
+    const [aliases,identities,oldReports,oldIdeas,oldRuns]=await db.batch([
+      lookup("SELECT a.repo AS alias,p.* FROM project_aliases a JOIN projects p ON p.id=a.project_id WHERE a.repo IN (SELECT value FROM json_each(?))",names),
+      prep(`SELECT p.* FROM projects p WHERE p.github_id IN (SELECT value FROM json_each(?))
+        OR p.id IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(projects.flatMap(p=>p.githubId?[p.githubId]:[])),JSON.stringify(projects.flatMap(p=>p.projectId?[p.projectId]:[]))),
+      lookup("SELECT id,data FROM reports WHERE id IN (SELECT value FROM json_each(?))",reports.map(r=>r.id)),
+      lookup("SELECT id,data FROM ideas WHERE id IN (SELECT value FROM json_each(?))",ideas.map(r=>r.id)),
+      lookup("SELECT id,data FROM runs WHERE id IN (SELECT value FROM json_each(?))",runs.map(r=>r?.id)),
+    ]);
+    const indexed=(rows,key)=>new Map(rows.results.map(row=>[row[key],row]));
+    const byAlias=new Map(aliases.results.map(row=>[row.alias.toLowerCase(),row]));
+    const byGithub=indexed(identities,"github_id"), byId=indexed(identities,"id");
+    const reportRows=indexed(oldReports,"id"),ideaRows=indexed(oldIdeas,"id"),runRows=indexed(oldRuns,"id");
     const statements = [prep("UPDATE radar_state SET version = CASE WHEN version = ? THEN version + 1 ELSE -1 END WHERE id = 1",version)];
     const queue = (sql,...v) => statements.push(prep(sql,...v));
     const inBatch = new Map(), used = new Set(), relatedKeys = new Set(), itemIds = new Set();
     const counts = {projects:0, newProjects:0, reports:0, ideas:0, relations:0, runs:0};
-    const byRepo = async (name) => inBatch.get(name.toLowerCase())
-      ?? await get("SELECT p.* FROM project_aliases a JOIN projects p ON p.id=a.project_id WHERE a.repo=?",name);
-    const findProject = async (name) => {
-      const p = await byRepo(repo(name));
+    const byRepo = name => inBatch.get(name.toLowerCase()) ?? byAlias.get(name.toLowerCase());
+    const findProject = name => {
+      const p = byRepo(repo(name));
       if (!p) fail("먼저 프로젝트를 등록해 주세요. " + name,422);
       return p.id;
     };
@@ -164,12 +224,12 @@ async function write(db, input) {
       if (itemIds.has(item)) fail("요청에 같은 항목이 두 번 들어 있습니다. " + key,409);
       itemIds.add(item);
     };
-    for (const [i, raw] of list(input.projects ?? [],"프로젝트",20).entries()) {
-      const patch = projectPatch(raw);
-      const byName = await byRepo(patch.repo);
-      const byNumeric = patch.githubId ? await get("SELECT * FROM projects WHERE github_id=?",patch.githubId) : null;
+    for (const [i, normalized] of projects.entries()) {
+      const patch={...normalized};
+      const byName = byRepo(patch.repo);
+      const byNumeric = patch.githubId ? byGithub.get(patch.githubId) : null;
       if (byName && byNumeric && byName.id !== byNumeric.id) fail("저장소 이름과 GitHub ID가 서로 다른 기존 프로젝트를 가리킵니다.",409);
-      const byStableId = patch.projectId ? await get("SELECT * FROM projects WHERE id=?",patch.projectId) : null;
+      const byStableId = patch.projectId ? byId.get(patch.projectId) : null;
       if (patch.projectId && !byStableId) fail("수정할 프로젝트를 찾을 수 없습니다.",404);
       if (byStableId && [byName,byNumeric].some(row=>row&&row.id!==byStableId.id)) fail("다른 프로젝트에 이미 연결된 저장소입니다.",409);
       delete patch.projectId;
@@ -187,6 +247,9 @@ async function write(db, input) {
       const merged = {...(old ?? {discoveredAt:now}), ...patch, id:projectId};
       if (old?.discoveredAt && (!patch.discoveredAt || old.discoveredAt < patch.discoveredAt)) merged.discoveredAt = old.discoveredAt;
       if (old?.firstPublicAt && patch.firstPublicAt === null) merged.firstPublicAt = old.firstPublicAt;
+      if (old?.evaluation && !own(patch,"evaluation") && own(patch,"score") && patch.score!==old.evaluation.total) {
+        fail("항목별 평가가 있는 프로젝트는 항목별 평가를 수정해 주세요.",409);
+      }
       const hasGrowth = own(patch,"stars") || own(patch,"forks");
       for (const [metric, stamp] of [["stars","starsAt"],["forks","forksAt"]]) {
         if (!own(patch,metric)) continue;
@@ -201,9 +264,9 @@ async function write(db, input) {
         queue("INSERT INTO project_revisions VALUES (?,?,?,?)",requestId+":p:"+i,projectId,now,serialized);
         counts.projects++;
         if (!old) counts.newProjects++;
-        const evalKeys = ["score","applicationScore","monetizationScore","difficulty","verification","scoreReason"];
+        const evalKeys = ["score","applicationScore","monetizationScore","difficulty","verification","scoreReason","evaluation"];
         const evaluation = Object.fromEntries(evalKeys.filter(k => own(merged,k)).map(k => [k,merged[k]]));
-        if (Object.keys(evaluation).length && evalKeys.some(k => old?.[k] !== merged[k])) {
+        if (Object.keys(evaluation).length && evalKeys.some(k => !same(old?.[k],merged[k]))) {
           queue("INSERT INTO evaluations VALUES (?,?,?,?)",requestId+":e:"+i,projectId,now,encode(evaluation));
         }
       }
@@ -215,25 +278,46 @@ async function write(db, input) {
         queue("INSERT INTO growth VALUES (?,?,?,?) ON CONFLICT(project_id,at) DO UPDATE SET stars=coalesce(growth.stars,excluded.stars),forks=coalesce(growth.forks,excluded.forks)",projectId,observed,patch.stars ?? null,patch.forks ?? null);
       }
     }
-    for (const raw of list(input.reports ?? [],"보고서",10)) {
+    const reportTopics=new Set();
+    for (const raw of reports) {
       const n = immutable(raw,"report",now);
       guardItem("report",n.id);
-      const old = await get("SELECT data FROM reports WHERE id=?",n.id);
+      const old = reportRows.get(n.id);
       if (old && !same(rowData(old),n)) fail("기존 보고서는 수정할 수 없습니다. 새 보고서 ID를 사용해 주세요.",409);
       if (old) continue;
+      if (n.revisionOf && !n.logicalKey) fail("보고서 판본에는 동일 주제 키가 필요합니다.");
+      if (n.logicalKey) {
+        if (reportTopics.has(n.logicalKey)) fail("한 요청에서 같은 주제의 보고서는 한 판본만 등록할 수 있습니다.",409);
+        reportTopics.add(n.logicalKey);
+        const priorReport=await get("SELECT id FROM reports WHERE json_extract(data,'$.logicalKey')=? ORDER BY published_at DESC,id DESC LIMIT 1",n.logicalKey);
+        if ((priorReport?.id??null)!==(n.revisionOf??null)) fail("같은 주제의 최신 보고서 판본을 지정해 주세요.",409);
+        if (priorReport) {
+          const original=await get("SELECT data FROM reports WHERE id=?",priorReport.id);
+          if (n.publishedAt<=rowData(original).publishedAt) fail("새 보고서 판본 시각은 이전 판본 이후여야 합니다.",409);
+        }
+      }
       queue("INSERT INTO reports VALUES (?,?,?)",n.id,n.publishedAt,encode(n)); counts.reports++;
-      for (const projectId of new Set(await Promise.all(n.projects.map(findProject)))) {
+      for (const projectId of new Set(n.projects.map(findProject))) {
         queue("INSERT INTO report_projects VALUES (?,?)",n.id,projectId);
       }
     }
-    for (const [i, raw] of list(input.ideas ?? [],"아이디어",25).entries()) {
+    const ideaTopics=new Set();
+    for (const [i, raw] of ideas.entries()) {
       const n = {...record(raw,"아이디어")}; id(n.id,"아이디어"); guardItem("idea",n.id);
-      const oldRow = await get("SELECT data FROM ideas WHERE id=?",n.id);
+      const oldRow = ideaRows.get(n.id);
       const old = oldRow ? rowData(oldRow) : null;
+      const logicalKey=n.logicalKey?id(n.logicalKey,"아이디어 동일 주제"):old?.logicalKey;
+      if (old?.logicalKey && logicalKey!==old.logicalKey) fail("아이디어 동일 주제 키는 변경할 수 없습니다.",409);
+      if (logicalKey) {
+        if (ideaTopics.has(logicalKey)) fail("같은 주제의 아이디어가 중복됐습니다.",409);
+        ideaTopics.add(logicalKey);
+        const existing=await get("SELECT id FROM ideas WHERE json_extract(data,'$.logicalKey')=? LIMIT 1",logicalKey);
+        if (existing && existing.id!==n.id) fail("기존 아이디어 ID로 판본을 저장해 주세요. "+existing.id,409);
+      }
       const projectIds = own(n,"projects")
-        ? [...new Set(await Promise.all(list(n.projects,"관련 프로젝트").map(findProject)))].sort()
+        ? [...new Set(list(n.projects,"관련 프로젝트").map(findProject))].sort()
         : old?.projectIds ?? [];
-      const next = {id:n.id, projectIds, type:choice(n.type ?? old?.type ?? "development",ideaTypes,"아이디어 분류"),
+      const next = {id:n.id, ...(logicalKey?{logicalKey}:{}), projectIds, type:choice(n.type ?? old?.type ?? "development",ideaTypes,"아이디어 분류"),
         status:choice(n.status ?? old?.status ?? "pending",ideaStatuses,"검토 상태"),
         title:required(n.title ?? old?.title,"아이디어 제목",250),
         body:str(n.body ?? old?.body ?? "","아이디어 내용",30000), createdAt:old?.createdAt ?? now};
@@ -241,23 +325,25 @@ async function write(db, input) {
       queue("INSERT INTO ideas VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,data=excluded.data",n.id,now,encode(next));
       queue("INSERT INTO idea_revisions VALUES (?,?,?,?)",requestId+":i:"+i,n.id,now,encode(next)); counts.ideas++;
     }
-    for (const [i, raw] of list(input.relations ?? [],"결합 관계",25).entries()) {
+    for (const [i, raw] of relations.entries()) {
       record(raw,"결합 관계");
-      const ids = (await Promise.all([findProject(raw.from),findProject(raw.to)])).sort();
+      const ids=[findProject(raw.from),findProject(raw.to)].sort();
       if (ids[0] === ids[1]) fail("서로 다른 프로젝트를 선택해 주세요.");
-      const key = ids.join(":");
-      if (relatedKeys.has(key)) fail("같은 결합 관계가 중복됐습니다.",409);
-      relatedKeys.add(key);
       const relation = {title:required(raw.title,"결합 제목",250),body:str(raw.body ?? "","결합 내용",30000)};
-      const old = await get("SELECT data FROM relations WHERE project_id=? AND related_id=?",...ids);
+      const key=JSON.stringify([...ids,relation.title]);
+      if (relatedKeys.has(key)) fail("같은 결합 방식이 중복됐습니다.",409);
+      relatedKeys.add(key);
+      const old=await get(`SELECT data FROM relation_revisions WHERE project_id=? AND related_id=?
+        AND json_extract(data,'$.title')=? ORDER BY at DESC,id DESC LIMIT 1`,...ids,relation.title);
       if (old && same(rowData(old),relation)) continue;
       queue("INSERT INTO relations VALUES (?,?,?) ON CONFLICT(project_id,related_id) DO UPDATE SET data=excluded.data",...ids,encode(relation));
       queue("INSERT INTO relation_revisions VALUES (?,?,?,?,?)",requestId+":r:"+i,...ids,now,encode(relation)); counts.relations++;
     }
-    for (const raw of list(input.runs ?? [],"실행 기록",25)) {
+    for (const raw of runs) {
       const n = immutable(raw,"run",now); guardItem("run",n.id);
       if (n.gapStart && n.gapEnd && n.gapStart > n.gapEnd) fail("누락 종료 시각은 시작 이후여야 합니다.");
-      const old = await get("SELECT data FROM runs WHERE id=?",n.id);
+      if (n.startedAt && n.completedAt && n.startedAt>n.completedAt) fail("실행 종료 시각은 시작 이후여야 합니다.");
+      const old=runRows.get(n.id);
       if (old && !same(rowData(old),n)) fail("기존 실행 기록과 실행 ID가 중복됐습니다.",409);
       if (old) continue;
       queue("INSERT INTO runs VALUES (?,?,?)",n.id,n.at,encode(n)); counts.runs++;
@@ -309,22 +395,40 @@ async function state(db) {
     baselines:Object.fromEntries(metrics.map((s,i) => [periods[i][0],Object.fromEntries(s.results.map(x => [x.project_id,x]))])),
   };
 }
-async function projectDetail(db, projectId) {
-  const statements = [
-    "SELECT data,updated_at FROM projects WHERE id=?",
-    "SELECT at,stars,forks FROM growth WHERE project_id=? ORDER BY at",
-    "SELECT at,data FROM project_revisions WHERE project_id=? ORDER BY at DESC,id DESC",
-    "SELECT at,data FROM evaluations WHERE project_id=? ORDER BY at DESC,id DESC",
-    "SELECT r.data FROM reports r JOIN report_projects l ON r.id=l.report_id WHERE l.project_id=? ORDER BY r.published_at DESC",
-    "SELECT at,project_id,related_id,data FROM relation_revisions WHERE project_id=?1 OR related_id=?1 ORDER BY at DESC,id DESC",
-  ];
-  const [p,g,h,e,r,l] = await db.batch(statements.map(sql => db.prepare(sql).bind(projectId)));
-  const project = p.results[0];
+async function projectDetail(db, projectId, params) {
+  const sections = {
+    growth: "SELECT at,stars,forks FROM growth WHERE project_id=? ORDER BY at DESC",
+    history: "SELECT at,data FROM project_revisions WHERE project_id=? ORDER BY at DESC,id DESC",
+    evaluations: "SELECT at,data FROM evaluations WHERE project_id=? ORDER BY at DESC,id DESC",
+    reports: `SELECT ${reportPreview} FROM reports r JOIN report_projects l ON r.id=l.report_id WHERE l.project_id=? ORDER BY r.published_at DESC,r.id`,
+    relationHistory: "SELECT at,project_id,related_id,data FROM relation_revisions WHERE (project_id=? OR related_id=?) ORDER BY at DESC,id DESC",
+  };
+  const keys=Object.keys(sections);
+  const relationPage=paging(params,"optionsPage",20);
+  const pages=Object.fromEntries(keys.map(key=>[key,paging(params,key+"Page",20)]));
+  const [p,relations,...results]=await db.batch([
+    db.prepare("SELECT data,updated_at FROM projects WHERE id=?").bind(projectId),
+    db.prepare(relationOptions("WHERE (project_id=? OR related_id=?)")+" ORDER BY project_id,related_id,title LIMIT ? OFFSET ?").bind(projectId,projectId,projectId,projectId,relationPage.size+1,relationPage.offset),
+    ...keys.map(key=>db.prepare(sections[key]+" LIMIT ? OFFSET ?").bind(...(key==="relationHistory"?[projectId,projectId]:[projectId]),pages[key].size+1,pages[key].offset)),
+  ]);
+  const project=p.results[0];
   if (!project) fail("프로젝트를 찾을 수 없습니다.",404);
   const history = r => ({at:r.at,data:rowData(r)});
-  return {project:{...rowData(project),updatedAt:project.updated_at}, growth:g.results, history:h.results.map(history),
-    evaluations:e.results.map(history), reports:r.results.map(r => { const {body,...report}=rowData(r); return report; }),
-    relationHistory:l.results.map(r => ({...history(r),from:r.project_id,to:r.related_id}))};
+  const mappers={growth:r=>r,history,evaluations:history,reports:rowData,
+    relationHistory:r=>({...history(r),from:r.project_id,to:r.related_id})};
+  const result={project:{...rowData(project),updatedAt:project.updated_at},pages:{}};
+  keys.forEach((key,i)=>{
+    const page=pageRows(results[i].results,pages[key],mappers[key]);
+    result[key]=key==="growth"?page.items.reverse():page.items;
+    result.pages[key]={page:page.page,hasNext:page.hasNext};
+  });
+  const last=results[keys.indexOf("history")].results[pages.history.size];
+  result.previousRevision=last?rowData(last):null;
+  const options=pageRows(relations.results,relationPage,r=>({...rowData(r),from:r.project_id,to:r.related_id}));
+  result.relations=options.items;
+  result.pages.options={page:options.page,hasNext:options.hasNext};
+  result.projects=await projectNames(db,result.relations.flatMap(r=>[r.from,r.to]));
+  return result;
 }
 async function reportDetail(db, reportId) {
   const [r,p] = await db.batch([
@@ -436,6 +540,32 @@ async function mcp(req,db) {
     return content({error:err instanceof HttpError ? err.message : "저장소 처리 중 오류가 발생했습니다.",status:err.status ?? 500},true);
   }
 }
+async function measuredRead(db, handler, params) {
+  if (params.get("metrics")!=="1") return respond(await handler(db,params));
+  const start=performance.now();
+  let rows=0, statements=0, measured=0;
+  const capture = result => {
+    statements++;
+    if (typeof result.meta?.rows_read==="number") {
+      rows+=result.meta.rows_read; measured++;
+    }
+    return result;
+  };
+  const wrapped = new WeakMap();
+  function observe(statement) {
+    const proxy={bind:(...args)=>observe(statement.bind(...args)),all:async()=>capture(await statement.all())};
+    wrapped.set(proxy,statement);
+    return proxy;
+  }
+  const source={
+    prepare:sql=>observe(db.prepare(sql)),
+    batch:async queries=>(await db.batch(queries.map(query=>wrapped.get(query)))).map(capture),
+  };
+  const payload=await handler(source,params);
+  const metrics=[`worker;dur=${(performance.now()-start).toFixed(2)}`,`sql_statements;desc="${statements}"`];
+  if (statements && statements===measured) metrics.push(`d1_rows;desc="${rows}"`);
+  return Response.json(payload,{headers:{...headers,"server-timing":metrics.join(", ")}});
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -454,14 +584,20 @@ export default {
         const asset = assets[detail || /^\/(new|trending|underrated|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/.test(path) ? "/" : path];
         if (asset) return new Response(req.method === "HEAD" ? null : asset[1],{headers:{...headers,"content-type":asset[0]}});
         if (path === "/api/status") return respond(await summary(env.DB));
+        const queries = {
+          "/api/dashboard": dashboardData, "/api/projects": projectsPage, "/api/reports": reportsPageData,
+          "/api/ideas": ideasPageData, "/api/relations": relationsPageData, "/api/runs": operationsData,
+        };
+        if (own(queries,path)) return await measuredRead(env.DB,queries[path],url.searchParams);
         if (path === "/api/state") return respond(await state(env.DB));
         const idea = path.match(/^\/api\/ideas\/([^/]+)\/history$/);
         if (idea) {
           let key;
           try { key = decodeURIComponent(idea[1]); } catch { fail("주소를 확인해 주세요."); }
-          const rows = await all(env.DB,"SELECT at,data FROM idea_revisions WHERE idea_id=? ORDER BY at DESC,id DESC",id(key,"아이디어"));
-          if (!rows.length) fail("아이디어를 찾을 수 없습니다.",404);
-          return respond(rows.map(r=>({at:r.at,data:rowData(r)})));
+          const page=paging(url.searchParams);
+          const rows=await all(env.DB,"SELECT at,data FROM idea_revisions WHERE idea_id=? ORDER BY at DESC,id DESC LIMIT ? OFFSET ?",id(key,"아이디어"),page.size+1,page.offset);
+          if (page.page===1 && !rows.length) fail("아이디어를 찾을 수 없습니다.",404);
+          return respond(pageRows(rows,page,r=>({at:r.at,data:rowData(r)})));
         }
         if (path === "/api/backup") {
           const b = await backup(env.DB);
@@ -473,7 +609,7 @@ export default {
           let key;
           try { key = decodeURIComponent(match[2]); } catch { fail("주소를 확인해 주세요."); }
           id(key,"주소");
-          return respond(match[1] === "projects" ? await projectDetail(env.DB,key) : await reportDetail(env.DB,key));
+          return respond(match[1] === "projects" ? await projectDetail(env.DB,key,url.searchParams) : await reportDetail(env.DB,key));
         }
       }
       return respond({error:"요청한 주소를 찾을 수 없습니다."},404);

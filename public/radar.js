@@ -9,6 +9,10 @@ const icons={grid:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",add:"M
 const reportLabels={daily:"일간",weekly:"주간",monthly:"월간",urgent:"긴급",deep:"심층 기술 분석"};
 const ideaLabels={application:"응용",combination:"결합",monetization:"수익화",development:"개발"};
 const statusLabels={pending:"검토 대기",review:"검토 중",candidate:"개발 후보",building:"개발 진행",hold:"보류",excluded:"제외"};
+const evaluationLabels={technical:"기술적 가치",growth:"신규성·성장",application:"응용",monetization:"수익화",soloFit:"1인 개발 적합성",differentiation:"차별화",licenseMaintenance:"라이선스·유지보수"};
+const evaluationStates={verified:"확인",estimated:"추정",unverified:"미확인"};
+const triggers={scheduled:"정기 실행",manual:"수동 실행",unknown:"실행 유형 미확인"};
+const publicationLabels={posted:"게시 완료",no_update:"신규 게시 없음",failed:"게시 실패",unknown:"미확인"};
 const runLabels={success:"정상",error:"오류",missed:"누락",paused:"중단",resumed:"재개",waiting:"실행 대기"};
 const basic={repo:"GitHub 저장소",githubId:"GitHub 저장소 ID",category:"기술 분야",language:"프로그래밍 언어",license:"라이선스",summary:"핵심 기능",firstPublicAt:"최초 공개일",discoveredAt:"발견일",stars:"Star",forks:"Fork",metricsAt:"측정 시각",score:"평가 점수",applicationScore:"응용 가능성 (0~100)",monetizationScore:"수익화 가능성 (0~100)",difficulty:"개발 난이도",verification:"검증 수준"};
 const technical={technicalValue:"기술적 가치",coreTechnologies:"핵심 기술",codeStructure:"소스 코드 구조",algorithms:"주요 알고리즘",modules:"재사용 가능한 코드와 모듈",libraries:"외부 라이브러리",performance:"성능과 자원 사용량",security:"보안 및 라이선스 검증",scoreReason:"평가 근거"};
@@ -18,9 +22,6 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",
 const fmt = new Intl.NumberFormat("ko-KR");
 const dt = new Intl.DateTimeFormat("ko-KR",{dateStyle:"short",timeStyle:"short",timeZone:"Asia/Seoul"});
 const short = new Intl.DateTimeFormat("ko-KR",{month:"numeric",day:"numeric",timeZone:"Asia/Seoul"});
-const korea = new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Asia/Seoul"});
-const day = 86400000;
-const today = () => korea.format(new Date());
 const dateText = v => v && Number.isFinite(Date.parse(v)) ? dt.format(new Date(v)) : "—";
 const decimal = v => v == null ? "—" : fmt.format(Math.round(v*100)/100);
 const time = v => v ? `<time datetime="${esc(v)}">${dateText(v)}</time>` : "—";
@@ -42,9 +43,9 @@ const panel = (title,body,tools="") => `<section class="panel"><div class="panel
 const keyValue = rows => `<dl class="key-value">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
 const toQuery = q => q.toString() ? "?" + q.toString() : "";
 const buttons = (options,selected,action) => `<div class="segment">${options.map(([v,label])=>btn(label,action,`data-value="${esc(v)}" aria-pressed="${String(v)===String(selected)}"`)).join("")}</div>`;
-let data, activeDetail, routeSeq=0, selected=new Set(), shownProjects=[], shownReports=[], days=7, noticeTimer;
+let data, activeDetail, routeSeq=0, selected=new Set(), days=7, noticeTimer, growthTimer;
 const query = () => new URLSearchParams(location.search);
-function project(id) { return data.projects.find(p=>p.id===id); }
+function project(id) { return data?.names.get(id); }
 function listRows(rows,f) {
   return rows.length ? `<ul class="rows">${rows.map(x=>`<li>${f(x)}</li>`).join("")}</ul>` : empty();
 }
@@ -54,13 +55,16 @@ function header(title,desc="",actions="") {
 function nav() {
   $("#navigation").innerHTML=pages.map(([group,items])=>`<div class="nav-group"><span class="nav-label">${group}</span>${items.map(([url,label,icon])=>`<a class="nav-link" href="${url}" ${location.pathname===url ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[icon]}"></path></svg>${label}</a>`).join("")}</div>`).join("");
 }
-function trend(p,n,metric) {
-  const point=data.baselines[n]?.[p.id];
-  const observedAt=p[metric+"At"]??p.metricsAt;
-  return point?.[metric] == null || p[metric] == null || !observedAt || Date.parse(observedAt)<Date.now()-n*day ? null : p[metric]-point[metric];
+function trend(p,metric) {
+  const point=p.growth?.[metric], now=Date.now();
+  return point && Date.parse(point.observedAt)<=now && Date.parse(point.expiresAt)>=now ? point : null;
+}
+function trendCell(p,metric) {
+  const point=trend(p,metric);
+  return point ? `<span title="기준 ${dateText(point.baselineAt)} · 최신 ${dateText(point.observedAt)}">${signed(point.delta)}</span>
+    <div class="muted">약 ${decimal(point.intervalMs/3600000)}시간 비교</div>` : '<span class="muted">관측 부족</span>';
 }
 const signed = n => n == null ? "—" : (n>0 ? "+" : "") + decimal(n);
-const velocity = p => p.stars == null || !p.firstPublicAt || Date.parse(p.firstPublicAt)>Date.now() ? null : p.stars / Math.max(1,(Date.now()-Date.parse(p.firstPublicAt))/day);
 function chart(series,labels,legend) {
   if (!labels.length || !series.some(s=>s.some(n=>n != null))) return empty("그래프를 그릴 관측값이 아직 없습니다.");
   const W=640,H=194,left=65,right=16,top=14,bottom=32;
@@ -83,31 +87,20 @@ function chart(series,labels,legend) {
   return `<div class="chart-scroll"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(legend.join(", "))}">${ticks}${text}${lines}</svg></div><p class="muted">${legend.map((label,i)=>`<span class="${i?"positive":""}">${i?" · ":""}${esc(label)}</span>`).join("")}</p>`;
 }
 function discoveryChart() {
-  const start=Date.parse(today()+"T00:00:00+09:00");
-  const n=days===1 ? 8 : days;
-  const unit=days===1 ? 3*3600000 : day;
-  const values=[], labels=[];
-  for(let i=0;i<n;i++){
-    const startAt=days===1 ? start+i*unit : start-(n-1-i)*unit;
-    values.push(startAt>Date.now() ? null : data.projects.filter(p=>{const t=Date.parse(p.discoveredAt);return t>=startAt&&t<startAt+unit;}).length);
-    labels.push(days===1 ? String(i*3).padStart(2,"0")+"시" : short.format(startAt));
-  }
-  return chart([values],labels,["발견 프로젝트 수"]);
+  const labels=data.discovery.map(({at},i)=>days===1?String(i*3).padStart(2,"0")+"시":short.format(at));
+  return chart([data.discovery.map(d=>d.value)],labels,["발견 프로젝트 수"]);
 }
 function dashboard() {
-  const p=data.projects, ideas=data.ideas, t=today();
-  const rapid=p.filter(v=>(trend(v,1,"stars")??0)>0||(trend(v,1,"forks")??0)>0).sort((a,b)=>(trend(b,1,"stars")??0)-(trend(a,1,"stars")??0));
-  const priority=p.filter(v=>v.priority).sort((a,b)=>(b.score??-1)-(a.score??-1));
-  const cards=[["전체 감시 프로젝트",p.length],["오늘 발견",p.filter(v=>v.discoveredAt&&korea.format(new Date(v.discoveredAt))===t).length],
-    ["24시간 급상승",rapid.length],["최우선 검토",priority.length],["오늘 응용 아이디어",ideas.filter(v=>v.type==="application"&&korea.format(new Date(v.createdAt))===t).length],
-    ["오늘 수익화 아이디어",ideas.filter(v=>v.type==="monetization"&&korea.format(new Date(v.createdAt))===t).length]];
+  const cards=[["전체 감시 프로젝트",data.projects],["오늘 발견",data.foundToday],
+    ["24시간 Star·Fork 증가",data.increasing],["증가량 비교 자료 부족",data.insufficient],
+    ["최우선 검토",data.priority],["오늘 응용 아이디어",data.applications],["오늘 수익화 아이디어",data.monetization]];
   const updated=data.updatedAt ? "마지막 갱신 " + dateText(data.updatedAt) : "갱신 기록 없음";
   return header("통합 대시보드","프로젝트 발견, 기술 분석, 보고서 등록 현황을 확인합니다.",`<span class="meta">${updated}</span>`) +
     `<div class="stack"><div class="metrics">${cards.map(([name,count])=>`<dl class="metric"><dt>${name}</dt><dd>${decimal(count)}</dd></dl>`).join("")}</div>
     <div class="two">${panel("프로젝트 발견 추이",discoveryChart(),buttons([[1,"일간"],[7,"주간"],[30,"월간"]],days,"chart-days"))}
-    ${panel("최근 등록 보고서",listRows(data.reports.slice(0,6),r=>linkReport(r)+pill(reportLabels[r.type])),`<a href="/reports">전체 보기</a>`)}</div>
-    <div class="two pair">${panel("최근 24시간 급상승",listRows(rapid.slice(0,5),v=>linkRepo(v)+pill("Star "+signed(trend(v,1,"stars")))),`<a href="/trending">순위 보기</a>`)}
-    ${panel("최우선 검토",listRows(priority.slice(0,5),v=>linkRepo(v)+pill(v.score==null?"검토 대상":decimal(v.score)+"점")))}</div></div>`;
+    ${panel("최근 등록 보고서",listRows(data.reports,r=>linkReport(r)+pill(reportLabels[r.type])),`<a href="/reports">전체 보기</a>`)}</div>
+    <div class="two pair">${panel("최근 24시간 증가 관측",listRows(data.increasingProjects,v=>linkRepo(v)+`<span>Star ${trendCell(v,"stars")} · Fork ${trendCell(v,"forks")}</span>`),`<a href="/trending">순위 보기</a>`)}
+    ${panel("최우선 검토",listRows(data.priorityProjects,v=>linkRepo(v)+pill(v.score==null?"검토 대상":decimal(v.score)+"점")))}</div></div>`;
 }
 const field=(name,label,value="",type="text",extra="")=>`<label class="field">${esc(label)}<input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`;
 const textarea=(name,label,value="",wide=true,extra="")=>`<label class="field ${wide?"wide":""}">${esc(label)}<textarea name="${name}" ${extra}>${esc(value)}</textarea></label>`;
@@ -122,32 +115,22 @@ function filters(q) {
   ${num("applicationScore","최소 응용 가능성")}${num("monetizationScore","최소 수익화 가능성")}${text("difficulty","개발 난이도")}${text("verification","검증 수준")}
   ${select("watch","관심 프로젝트",{"":"전체",yes:"관심",no:"일반"},q.get("watch"))}${ranges.map(([l,k])=>d(k+"From",l+" 시작일")+d(k+"To",l+" 종료일")).join("")}</div><div class="actions"><button class="primary">필터 적용</button>${btn("초기화","clear-filters")}</div></form>`;
 }
-const contains=(v,s)=>String(v??"").toLocaleLowerCase("ko").includes(String(s??"").toLocaleLowerCase("ko").trim());
-function within(v,q,k) {
-  const from=q.get(k+"From"), to=q.get(k+"To");
-  if(!from&&!to)return true;
-  if(!v)return false;
-  const local=korea.format(new Date(v));
-  return (!from||local>=from)&&(!to||local<=to);
+function pagination(result,key="page") {
+  if (!result || (result.page===1&&!result.hasNext)) return "";
+  return `<div class="actions" aria-label="목록 페이지">
+    ${result.page>1?btn("이전","page",`data-key="${key}" data-value="${result.page-1}"`):""}
+    <span>${result.page}쪽</span>
+    ${result.hasNext?btn("다음","page",`data-key="${key}" data-value="${result.page+1}"`):""}
+  </div>`;
 }
-function projectFilters(p,q,reportIds) {
-  const textPairs={category:"category",feature:"summary",language:"language",license:"license",difficulty:"difficulty",verification:"verification"};
-  const numberPairs={minStars:["stars",1],maxStars:["stars",-1],minForks:["forks",1],maxForks:["forks",-1],score:["score",1],applicationScore:["applicationScore",1],monetizationScore:["monetizationScore",1]};
-  return contains(Object.values(p).filter(x=>typeof x==="string").join(" "),q.get("q"))
-    && Object.entries(textPairs).every(([k,v])=>contains(p[v],q.get(k)))
-    && Object.entries(numberPairs).every(([k,[v,sign]])=>!q.get(k)||(p[v]!=null&&sign*p[v]>=sign*Number(q.get(k))))
-    && within(p.firstPublicAt,q,"public") && within(p.discoveredAt,q,"found")
-    && (!q.get("watch") || (q.get("watch")==="yes")===Boolean(p.watched))
-    && (!reportIds || reportIds.has(p.repo.toLowerCase()) || data.reports.some(r=>reportIds.has(r.id)&&r.projectIds?.includes(p.id)));
-}
-function table(items,ranking=false,period=1) {
+function table(items,ranking=false) {
   const q=query();
   const headings=ranking ? [["repo","프로젝트"],["starDelta","Star 증가"],["forkDelta","Fork 증가"],["velocity","공개 후 Star/일"],["stars","현재 Star"],["public","공개일"]]
    : [["repo","프로젝트"],["category","기술 분야"],["language","언어"],["stars","Star"],["forks","Fork"],["score","평가"],["public","공개일"]];
   if (!items.length) return empty("조건에 맞는 프로젝트가 없습니다.");
   const rows=items.map(p=>{
     const name=linkRepo(p)+`<div class="muted">${esc(p.summary?.slice(0,105)??"")}</div>`;
-    const cells=ranking ? [name,signed(trend(p,period,"stars")),signed(trend(p,period,"forks")),decimal(velocity(p)),decimal(p.stars),time(p.firstPublicAt)]
+    const cells=ranking ? [name,trendCell(p,"stars"),trendCell(p,"forks"),decimal(p.velocity),decimal(p.stars),time(p.firstPublicAt)]
       : [name,esc(p.category??"—"),esc(p.language??"—"),decimal(p.stars),decimal(p.forks),decimal(p.score),time(p.firstPublicAt)];
     return `<tr><td><input type="checkbox" data-compare="${esc(p.id)}" aria-label="${esc(p.repo)} 비교에 추가" ${selected.has(p.id)?"checked":""}></td>${cells.map(c=>`<td>${c}</td>`).join("")}</tr>`;
   }).join("");
@@ -158,45 +141,15 @@ function projectList(path) {
   const title=pages.flatMap(([,items])=>items).find(r=>r[0]===path)?.[1]??"통합 검색";
   const ranking=path==="/trending";
   const window=Number(q.get("days")??(ranking?1:7));
-  const rangeActive=q.get("reportFrom")||q.get("reportTo");
-  const related=rangeActive?new Set(data.reports.filter(r=>within(r.publishedAt,q,"report")).flatMap(r=>[r.id,...r.projects])):null;
-  let projects=data.projects.filter(p=>projectFilters(p,q,related));
-  if(path==="/new")projects=projects.filter(p=>p.firstPublicAt&&Date.parse(p.firstPublicAt)>=Date.now()-window*day&&Date.parse(p.firstPublicAt)<=Date.now());
-  if(ranking)projects=projects.filter(p=>trend(p,window,"stars")!==null||trend(p,window,"forks")!==null||velocity(p)!==null);
-  if(path==="/underrated")projects=projects.filter(p=>p.underrated);
-  if(path==="/watchlist")projects=projects.filter(p=>p.watched);
-  if(path==="/technical")projects=projects.filter(p=>Object.keys(technical).some(k=>p[k]));
-  if(path==="/applications")projects=projects.filter(p=>p.applicationScore!=null||["applications","crossDomain","algorithmReuse","featureExpansion","optimization","serviceImprovement","productRedesign","koreanMarket"].some(k=>p[k]));
-  if(path==="/combinations")projects=projects.filter(p=>p.combinations||data.relations.some(r=>r.from===p.id||r.to===p.id));
-  if(path==="/monetization")projects=projects.filter(p=>p.monetization||p.monetizationScore!=null||p.marketDemand);
-  const sort=q.get("sort")??(ranking?"starDelta":path==="/new"?"public":"updatedAt");
-  const direction=q.get("dir")==="asc"?1:-1;
-  const value=p=>({starDelta:()=>trend(p,window,"stars"),forkDelta:()=>trend(p,window,"forks"),velocity:()=>velocity(p),public:()=>p.firstPublicAt}[sort]?.()??p[sort]);
-  projects.sort((a,b)=>{
-    const x=value(a),y=value(b);
-    if(x==null||y==null)return (x==null)-(y==null);
-    return direction*(typeof x==="number"?x-y:String(x).localeCompare(String(y),"ko"));
-  });
-  shownProjects=projects;
   const desc={"/new":"최초 공개일을 확인한 저장소입니다.","/trending":"현재 관측값과 기간 시작 이전의 가장 가까운 관측값을 비교합니다.","/underrated":"저평가 대상으로 지정한 프로젝트를 모았습니다.","/watchlist":"관심으로 등록한 프로젝트의 최신 갱신을 확인합니다."}[path]??"저장된 프로젝트와 검증 자료를 확인합니다.";
   const periods=path==="/new"?buttons([[1,"24시간"],[3,"3일"],[7,"7일"],[14,"14일"],[30,"30일"]],window,"days")
     : ranking?buttons([[1,"일간"],[7,"주간"],[30,"월간"]],window,"days"):"";
-  const types={"/applications":"application","/combinations":"combination","/monetization":"monetization"};
-  const ideas=types[path]?panel("관련 연구 아이디어",ideaList(data.ideas.filter(i=>i.type===types[path]))):"";
-  const relations=path==="/combinations"?panel("프로젝트 연결",listRows(data.relations,r=>`<div><strong>${esc(r.title)}</strong><p>${linkRepo(project(r.from))} · ${linkRepo(project(r.to))}</p><p class="prose">${esc(r.body)}</p></div>`)):"";
-  const queryText=q.get("q")??"";
-  const matching = new URLSearchParams(q);
-  for (const key of ["q","reportFrom","reportTo","sort","dir","days"]) matching.delete(key);
-  const reports=path==="/search"?data.reports.filter(r=>{
-    const linked=r.projectIds.map(project).filter(Boolean);
-    const criteria=[...matching.keys()].length===0 || linked.some(p=>projectFilters(p,matching,null));
-    const textMatch=contains(r.title+" "+r.summary+" "+r.projects.join(" "),queryText)||linked.some(p=>contains(Object.values(p).filter(v=>typeof v==="string").join(" "),queryText));
-    return criteria&&textMatch&&within(r.publishedAt,q,"report");
-  }):[];
-  const searchReports=path==="/search"?panel("일치하는 보고서",listRows(reports,r=>linkReport(r)+time(r.publishedAt))):"";
+  const ideas=data.ideas?panel("관련 연구 아이디어",ideaList(data.ideas.items)+pagination(data.ideas,"ideaPage")):"";
+  const relations=data.relations?panel("프로젝트 연결",listRows(data.relations.items,r=>`<div><strong>${esc(r.title)}</strong><p>${linkRepo(project(r.from))} · ${linkRepo(project(r.to))}</p><p class="prose">${esc(r.body)}</p></div>`)+pagination(data.relations,"relationPage")):"";
+  const searchReports=data.reports?panel("일치하는 보고서",listRows(data.reports.items,r=>linkReport(r)+time(r.publishedAt))+pagination(data.reports,"reportPage")):"";
   return header(title,desc,btn("비교 "+selected.size+"개","compare",'id="compare-count"')+btn("내보내기","export-project-list"))+
     `<div class="stack">${panel("검색 및 필터",`<details ${[...q.keys()].some(k=>!["days","sort","dir"].includes(k))?"open":""}><summary>조건 선택</summary>${filters(q)}</details>`)}
-    ${panel("프로젝트 "+decimal(projects.length)+"개",table(projects,ranking,window),periods)}${relations}${ideas}${searchReports}</div>`;
+    ${panel("프로젝트 "+decimal(data.list.total)+"개",table(data.list.items,ranking)+pagination(data.list),periods)}${relations}${ideas}${searchReports}</div>`;
 }
 function ideaList(items) {
   return listRows(items,i=>`<div class="wrap"><strong>${esc(i.title)}</strong> ${pill(ideaLabels[i.type])} ${pill(statusLabels[i.status])}
@@ -205,28 +158,31 @@ function ideaList(items) {
 }
 function ideasPage() {
   const q=query(), state=q.get("status")??"";
-  const list=data.ideas.filter(i=>!state||i.status===state);
+  const list=data.ideas.items;
   return header("개발 아이디어 보관함","아이디어별 검토 상태와 관련 프로젝트를 관리합니다.",btn("아이디어 등록","new-idea"))+
-    panel("아이디어 "+list.length+"개",ideaList(list),buttons([["","전체"],...Object.entries(statusLabels)],state,"idea-status"));
+    panel("아이디어",ideaList(list)+pagination(data.ideas,"ideaPage"),buttons([["","전체"],...Object.entries(statusLabels)],state,"idea-status"));
 }
 function reportsPage() {
   const q=query(), type=q.get("type")??"";
-  shownReports=data.reports.filter(r=>(!type||r.type===type)&&within(r.publishedAt,q,"report")&&contains(r.title+" "+r.summary+" "+r.projects.join(" "),q.get("q")));
+  const reports=data.reports.items;
   return header("보고서 보관함","작성 시각과 고유 식별자로 모든 보고서를 찾을 수 있습니다.",btn("기간별 내보내기","export-reports")+btn("보고서 등록","new-report"))+
     `<div class="stack">${panel("보관 보고서",`<form data-form="report-filter"><div class="filters">${field("q","보고서 검색어",q.get("q")??"")}${field("reportFrom","작성 시작일",q.get("reportFrom")??"","date")}${field("reportTo","작성 종료일",q.get("reportTo")??"","date")}<div class="actions"><button class="primary">검색</button>${btn("초기화","clear-filters")}</div></div></form>
-    ${listRows(shownReports,r=>`<div>${linkReport(r)}<p class="muted">${esc(r.id)} · ${time(r.publishedAt)}</p></div>${pill(reportLabels[r.type])}`)}</div>`,
+    ${listRows(reports,r=>`<div>${linkReport(r)}<p class="muted">${esc(r.id)} · ${time(r.publishedAt)}</p></div>${pill(reportLabels[r.type])}`)}${pagination(data.reports)}</div>`,
     buttons([["","전체"],...Object.entries(reportLabels)],type,"report-type"))}</div>`;
 }
 function operations() {
-  const last=data.runs[0], success=data.runs.find(r=>r.status==="success");
+  const last=data.lastRun, success=data.lastSuccess;
   const current=last ? runLabels[last.status] : "미연동";
-  const relevant=data.runs.filter(r=>["error","missed","paused","resumed"].includes(r.status));
   const rows=items=>listRows(items,r=>`<div class="wrap"><strong>${esc(runLabels[r.status])}</strong> · ${time(r.at)}<p class="prose">${esc(r.message)}</p>
+  <p>${esc(triggers[r.trigger]??triggers.unknown)} · 게시 ${esc(publicationLabels[r.publication]??"미확인")}</p>
+  ${r.schedulerRunId?`<p>예약 실행 ID ${esc(r.schedulerRunId)}</p>`:""}
+  ${r.scheduledFor||r.startedAt||r.completedAt?`<p>예정 ${time(r.scheduledFor)} · 시작 ${time(r.startedAt)} · 종료 ${time(r.completedAt)}</p>`:""}
+  ${r.reportIds?.length?`<p>${r.reportIds.map(id=>`<a href="${urlFor("reports",id)}">${esc(id)}</a>`).join(" · ")}</p>`:""}
   ${r.gapStart||r.gapEnd?`<p>누락 기간 ${time(r.gapStart)} ~ ${time(r.gapEnd)}</p>`:""}</div><span class="muted">${esc(r.id)}</span>`);
   return header("자동화 운영 현황","연결된 감시 작업이 실행 기록을 등록하면 여기에 표시됩니다.",pill(current))+
     `<div class="stack"><div class="two pair">${panel("최근 실행 상태",keyValue([["마지막 실행",time(last?.at)],["마지막 정상 실행",time(success?.at)],["다음 예정 실행",time(last?.nextAt)],["신규 등록 프로젝트",last?decimal(last.newCount):"—"],["데이터 갱신 상태",esc(last?.dataStatus||"미연동")],["마지막 데이터 저장",time(data.updatedAt)]]))}
     ${panel("연동 및 데이터 복구",`<div class="actions"><a class="button" href="/integration.md" target="_blank" rel="noopener">연동 안내</a><a class="button" href="/api/backup" download>데이터 백업</a>${btn("초기 저장소 복구","restore")}</div>`)}
-    </div>${panel("오류·누락·중단 및 재개",rows(relevant))}${panel("전체 실행 기록",rows(data.runs))}</div>`;
+    </div>${panel("오류·누락·중단 및 재개",rows(data.issues.items)+pagination(data.issues,"issuePage"))}${panel("전체 실행 기록",rows(data.runs.items)+pagination(data.runs))}</div>`;
 }
 function displayValue(k,v) {
   if(v===undefined||v===null||v==="")return "—";
@@ -236,13 +192,19 @@ function displayValue(k,v) {
   if(Array.isArray(v))return esc(v.map(x=>x.url??String(x)).join("\n"));
   return esc(v);
 }
+function evaluationView(value) {
+  if(!value?.items)return "";
+  return keyValue([["등급",esc(value.grade??"판정 보류")],...Object.entries(value.items).map(([key,item])=>[
+    evaluationLabels[key],`<span>${esc(evaluationStates[item.status])} · ${decimal(item.score)}</span><div class="prose">${esc(item.reason)}</div>`,
+  ])]);
+}
 function projectView(detail) {
   const p=detail.project;
-  const related=data.relations.filter(r=>r.from===p.id||r.to===p.id);
+  const related=detail.relations;
   const details=Object.entries(basic).filter(([k])=>k!=="repo"&&k!=="summary").map(([k,label])=>[label,displayValue(k,p[k])]);
   const observations=detail.growth;
   const history=detail.history.map((r,i)=>{
-    const previous=detail.history[i+1]?.data??{};
+    const previous=detail.history[i+1]?.data??detail.previousRevision??{};
     const keys=Object.keys({...basic,...technical,...research,watched:"",priority:"",underrated:"",sources:""}).filter(k=>JSON.stringify(r.data[k])!==JSON.stringify(previous[k]));
     const labels={...basic,...technical,...research,watched:"관심 프로젝트",priority:"최우선 검토",underrated:"저평가 표시",sources:"검증 출처"};
     return `<details><summary>${dateText(r.at)} · ${keys.length?keys.map(k=>labels[k]).join(", "):"프로젝트 정보"}</summary>${keyValue(keys.map(k=>[labels[k],`<div class="prose">${displayValue(k,previous[k])} ⇒ ${displayValue(k,r.data[k])}</div>`]))}</details>`;
@@ -250,14 +212,14 @@ function projectView(detail) {
   return header(p.repo,p.summary??"",external(gitUrl(p),"GitHub 원본 저장소")+btn(p.watched?"관심 해제":"관심 등록","toggle-watch")+btn("정보 수정","edit-project")+btn("내보내기","export-project"))+
     `<div class="stack"><div class="two pair">${panel("프로젝트 정보",keyValue(details))}
     ${panel("Star · Fork 변화",chart([observations.map(v=>v.stars),observations.map(v=>v.forks)],observations.map(v=>short.format(new Date(v.at))),["Star","Fork"])+
-    (observations.length?`<details><summary>측정 기록 ${observations.length}개</summary><div class="table-scroll"><table><thead><tr><th>측정 시각</th><th>Star</th><th>Fork</th></tr></thead><tbody>${observations.slice().reverse().map(o=>`<tr><td>${time(o.at)}</td><td>${decimal(o.stars)}</td><td>${decimal(o.forks)}</td></tr>`).join("")}</tbody></table></div></details>`:""))}</div>
+    (observations.length?`<details><summary>측정 기록 ${observations.length}개</summary><div class="table-scroll"><table><thead><tr><th>측정 시각</th><th>Star</th><th>Fork</th></tr></thead><tbody>${observations.slice().reverse().map(o=>`<tr><td>${time(o.at)}</td><td>${decimal(o.stars)}</td><td>${decimal(o.forks)}</td></tr>`).join("")}</tbody></table></div></details>`:"")+pagination(detail.pages.growth,"growthPage"))}</div>
     <div class="two pair">${panel("기술 심층 분석",`<div class="prose">${textFields(p,technical)||empty()}</div>`)}
     ${panel("응용·결합·수익화 연구",`<div class="prose">${textFields(p,research)||empty()}</div>`)}</div>
-    <div class="two pair">${panel("관련 프로젝트",listRows(related,r=>`<div>${linkRepo(project(r.from===p.id?r.to:r.from))}<p>${esc(r.title)}</p><p class="prose">${esc(r.body)}</p></div>`)+
-    detail.relationHistory.map(r=>`<details><summary>${dateText(r.at)} · ${esc(r.data.title)}</summary><p class="prose">${esc(r.data.body)}</p></details>`).join(""),btn("결합 등록","new-relation"))}
-    ${panel("관련 보고서",listRows(detail.reports,r=>linkReport(r)+time(r.publishedAt)))}</div>
-    <div class="two pair">${panel("분석 변경 이력",history||empty())}${panel("평가 이력",detail.evaluations.map(r=>`<details><summary>${dateText(r.at)} · 평가 ${decimal(r.data.score)}</summary>${keyValue(Object.entries(r.data).map(([k,v])=>[basic[k]??technical[k]??k,displayValue(k,v)]))}</details>`).join("")||empty())}</div>
-    ${panel("검증 출처",sourceList(p.sources))}</div>`;
+    <div class="two pair">${panel("관련 프로젝트",listRows(related,r=>`<div>${linkRepo(project(r.from===p.id?r.to:r.from))}<p>${esc(r.title)}</p><p class="prose">${esc(r.body)}</p></div>`)+pagination(detail.pages.options,"optionsPage")+
+    detail.relationHistory.map(r=>`<details><summary>${dateText(r.at)} · ${esc(r.data.title)}</summary><p class="prose">${esc(r.data.body)}</p></details>`).join("")+pagination(detail.pages.relationHistory,"relationHistoryPage"),btn("결합 등록","new-relation"))}
+    ${panel("관련 보고서",listRows(detail.reports,r=>linkReport(r)+time(r.publishedAt))+pagination(detail.pages.reports,"reportsPage"))}</div>
+    <div class="two pair">${panel("분석 변경 이력",(history||empty())+pagination(detail.pages.history,"historyPage"))}${panel("평가 이력",(detail.evaluations.map(r=>`<details><summary>${dateText(r.at)} · 평가 ${decimal(r.data.score)}</summary>${keyValue(Object.entries(r.data).filter(([k])=>k!=="evaluation").map(([k,v])=>[basic[k]??technical[k]??k,displayValue(k,v)]))}${evaluationView(r.data.evaluation)}</details>`).join("")||empty())+pagination(detail.pages.evaluations,"evaluationsPage"))}</div>
+    ${p.evaluation?panel("항목별 평가",evaluationView(p.evaluation)):""}${panel("검증 출처",sourceList(p.sources))}</div>`;
 }
 function reportView(r) {
   return header(r.title,r.id,`<a href="/reports">보고서 보관함</a>`+btn("내보내기","export-report"))+
@@ -273,29 +235,67 @@ async function api(path,input,method="POST") {
   if(!response.ok) throw new Error(payload.error??"데이터를 요청하지 못했습니다.");
   return payload;
 }
-async function route() {
+const ideaViews={"/applications":"application","/combinations":"combination","/monetization":"monetization"};
+function projectParams(path) {
+  const params=query();
+  params.set("view",path.slice(1));
+  return params;
+}
+async function route({refresh=false}={}) {
   const seq=++routeSeq;
-  activeDetail=undefined;
+  clearTimeout(growthTimer);
+  if(!refresh) activeDetail=undefined;
   nav();
   const path=location.pathname, match=path.match(/^\/(projects|reports)\/([^/]+)$/);
-  $("#quick").value=path==="/search"?query().get("q")??"":"";
+  const params=query();
+  $("#quick").value=path==="/search"?params.get("q")??"":"";
+  if(!refresh) $("#content").innerHTML=empty("자료를 불러오는 중입니다.");
   try {
-    if(!data) data=await api("/api/state");
-    let content;
+    let next, detail, render;
     if(match) {
-      $("#content").innerHTML=empty("상세 정보를 불러오는 중입니다.");
-      const detail=await api("/api/"+match[1]+"/"+match[2]);
-      if(seq!==routeSeq)return;
-      activeDetail=detail;
-      content=match[1]==="projects"?projectView(detail):reportView(detail);
-    } else if(path==="/")content=dashboard();
-    else if(path==="/ideas")content=ideasPage();
-    else if(path==="/reports")content=reportsPage();
-    else if(path==="/operations")content=operations();
-    else content=projectList(path);
+      detail=await api("/api/"+match[1]+"/"+match[2]+toQuery(params));
+      next={projects:detail.projects??[]};
+      render=()=>match[1]==="projects"?projectView(detail):reportView(detail);
+    } else if(path==="/") {
+      next=await api("/api/dashboard?days="+days);
+      render=dashboard;
+    } else if(path==="/ideas") {
+      next={ideas:await api("/api/ideas"+toQuery(params))};
+      render=ideasPage;
+    } else if(path==="/reports") {
+      next={reports:await api("/api/reports"+toQuery(params))};
+      render=reportsPage;
+    } else if(path==="/operations") {
+      next=await api("/api/runs"+toQuery(params));
+      render=operations;
+    } else {
+      const reportParams=new URLSearchParams(params);
+      reportParams.set("view","search");
+      reportParams.delete("page");
+      if(params.has("reportPage")) reportParams.set("page",params.get("reportPage"));
+      const ideaParams=new URLSearchParams(params);
+      if(ideaViews[path]) ideaParams.set("type",ideaViews[path]);
+      const [list,ideas,relations,reports]=await Promise.all([
+        api("/api/projects"+toQuery(projectParams(path))),
+        ideaViews[path]?api("/api/ideas"+toQuery(ideaParams)):null,
+        path==="/combinations"?api("/api/relations"+toQuery(params)):null,
+        path==="/search"?api("/api/reports"+toQuery(reportParams)):null,
+      ]);
+      next={list,ideas,relations,reports};
+      render=()=>projectList(path);
+    }
     if(seq!==routeSeq)return;
-    $("#content").innerHTML=content;
+    next.names=new Map([...(Array.isArray(next.projects)?next.projects:[]),...(next.ideas?.projects??[]),...(next.relations?.projects??[])].map(p=>[p.id,p]));
+    data=next;
+    activeDetail=detail;
+    $("#content").innerHTML=render();
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
+    if(path==="/"||path==="/trending") {
+      const items=next.increasingProjects??next.list?.items??[];
+      const expirations=items.flatMap(p=>["stars","forks"].map(key=>Date.parse(p.growth?.[key]?.expiresAt))).filter(t=>t>=Date.now());
+      const delay=Math.max(50,Math.min(60000,...expirations.map(t=>t-Date.now()+1)));
+      growthTimer=setTimeout(()=>route({refresh:true}),delay);
+    }
   } catch(err) {
     if(seq!==routeSeq)return;
     $("#content").innerHTML=header("자료를 불러올 수 없습니다.")+panel("요청 결과",`<p>${esc(err.message)}</p>`,btn("다시 시도","reload"));
@@ -307,8 +307,9 @@ function go(url,{scroll=true}={}) {
   if(scroll) { window.scrollTo(0,0); $("#content").focus({preventScroll:true}); }
   route();
 }
-function alter(updates) {
+function alter(updates,{reset=true}={}) {
   const q=query();
+  if(reset) for(const key of [...q.keys()]) if(key==="page"||key.endsWith("Page")) q.delete(key);
   for(const [k,v] of Object.entries(updates)) if(v)q.set(k,v);else q.delete(k);
   go(location.pathname+toQuery(q),{scroll:false});
 }
@@ -334,7 +335,7 @@ function editProject(p={}) {
   const dateKeys=new Set(["firstPublicAt","discoveredAt"]);
   const detailFields=Object.entries(basic).filter(([k])=>!["summary","metricsAt"].includes(k)).map(([k,label])=>{
     if(dateKeys.has(k))return field(k,label+" (한국 시각)",toLocal(p[k]),"datetime-local");
-    if(numeric.has(k))return field(k,label,p[k]??"","number",`min="0" ${["stars","forks"].includes(k)?'step="1"':'step="any" max="100"'}`);
+    if(numeric.has(k))return field(k,label,p[k]??"","number",`${k==="score"&&p.evaluation?"readonly":""} min="0" ${["stars","forks"].includes(k)?'step="1"':'step="any" max="100"'}`);
     const extra=k==="repo"?'required maxlength="140" placeholder="owner/repository"':k==="githubId"?'inputmode="numeric"':"";
     return field(k,label,p[k]??"","text",extra);
   }).join("");
@@ -369,10 +370,9 @@ function notify(text) {
 }
 async function save(payload,{redirect}={}) {
   await api("/api/write",{schemaVersion:1,requestId:crypto.randomUUID(),...payload});
-  data=await api("/api/state");
   dialog.close();
   notify("저장했습니다.");
-  if(redirect)go(redirect(data));
+  if(redirect)go(await redirect());
   else await route();
 }
 function readProject(f) {
@@ -424,7 +424,7 @@ document.addEventListener("submit",async e=>{
     if(kind==="project") {
       const p=readProject(f);
       const existing=get("projectId");
-      await save({projects:[p]}, {redirect:d=>urlFor("projects",existing||d.projects.find(x=>x.repo.toLowerCase()===p.repo.toLowerCase()||p.githubId&&x.githubId===p.githubId)?.id||"")});
+      await save({projects:[p]}, {redirect:async()=>urlFor("projects",existing||(await api("/api/projects?repo="+encodeURIComponent(p.repo))).items[0].id)});
     }
     if(kind==="idea")await save({ideas:[{id:get("id")||crypto.randomUUID(),title:get("title"),body:get("body"),type:get("type"),status:get("status"),projects:valuesFrom(f,"projects")}]});
     if(kind==="report"){
@@ -436,13 +436,15 @@ document.addEventListener("submit",async e=>{
       const file=f.get("backup");
       if(!file?.size||file.size>8000000)throw new Error("8MB 이하의 백업 파일을 선택해 주세요.");
       await api("/api/restore",JSON.parse(await file.text()));
-      data=await api("/api/state"); dialog.close(); notify("백업 자료를 복구했습니다."); await route();
+      dialog.close(); notify("백업 자료를 복구했습니다."); await route();
     }
   } catch(err){ if(error)error.textContent=err.message; else notify(err.message); }
   finally{if(button)button.disabled=false;}
 });
-function compare() {
-  const entries=[...selected].map(project).filter(Boolean);
+async function compare() {
+  const params=new URLSearchParams({full:"1"});
+  for(const id of selected) params.append("id",id);
+  const entries=selected.size>=2?(await api("/api/projects"+toQuery(params))).items:[];
   if(entries.length<2) return notify("비교할 프로젝트를 두 개 이상 선택해 주세요.");
   popup("프로젝트 비교",`<div class="table-scroll"><table><thead><tr><th>항목</th>${entries.map(p=>`<th>${linkRepo(p)}</th>`).join("")}</tr></thead><tbody>
     ${Object.entries({...basic,...technical,...research}).filter(([k])=>k!=="repo"&&entries.some(p=>p[k]!=null&&p[k]!=="")).map(([k,label])=>`<tr><th scope="row">${esc(label)}</th>${entries.map(p=>`<td class="prose">${displayValue(k,p[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
@@ -461,15 +463,38 @@ function printDocument(title,sections) {
   window.addEventListener("afterprint",()=>print.remove(),{once:true});
   window.print();
 }
+async function allPages(path,params,key="page",extra={}) {
+  const q=new URLSearchParams(params), items=[];
+  for(const [name,value] of Object.entries(extra)) q.set(name,value);
+  for(let page=1;;page++) {
+    q.set(key,page);
+    const result=await api(path+toQuery(q));
+    items.push(...result.items);
+    if(!result.hasNext) return items;
+  }
+}
+async function exportProjectDetail(p) {
+  const path="/api/projects/"+encodeURIComponent(p.id);
+  const growth=[], reports=[];
+  let moreGrowth=true, moreReports=true;
+  for(let page=1;moreGrowth||moreReports;page++) {
+    const detail=await api(path+"?growthPage="+page+"&reportsPage="+page);
+    if(moreGrowth) growth.unshift(...detail.growth);
+    if(moreReports) reports.push(...detail.reports);
+    moreGrowth=detail.pages.growth.hasNext;
+    moreReports=detail.pages.reports.hasNext;
+  }
+  return {growth,reports};
+}
 async function executeExport(type) {
   let sections=[], title, sheet;
   const namedColumns={...basic,...technical,...research};
   const plain=(k,v)=>k.endsWith("At")&&v?dateText(v):v;
   if(exportMode==="project"||exportMode==="project-list"){
-    const p=exportMode==="project"?[activeDetail.project]:shownProjects;
+    const p=exportMode==="project"?[activeDetail.project]:await allPages("/api/projects",projectParams(location.pathname),"page",{full:"1"});
     title=exportMode==="project"?p[0].repo+" 프로젝트 보고서":"프로젝트 목록";
     const keys=Object.keys(namedColumns);
-    const detail=exportMode==="project"?activeDetail:null;
+    const detail=exportMode==="project"?await exportProjectDetail(activeDetail.project):null;
     const other = project => [gitUrl(project),(project.sources??[]).map(s=>s.label+" "+s.url).join("\n"),
       (detail?.growth??[]).map(g=>dateText(g.at)+" · Star "+decimal(g.stars)+" · Fork "+decimal(g.forks)).join("\n"),
       (detail?.reports??[]).map(r=>r.title+" "+location.origin+urlFor("reports",r.id)).join("\n")];
@@ -479,7 +504,13 @@ async function executeExport(type) {
   } else {
     const single=exportMode==="report";
     title=single?activeDetail.title:"기간별 종합 보고서";
-    const items=single?[activeDetail]:await Promise.all(shownReports.map(r=>api("/api/reports/"+encodeURIComponent(r.id))));
+    const items=single?[activeDetail]:[];
+    if(!single) {
+      const previews=await allPages("/api/reports",query());
+      for(let i=0;i<previews.length;i+=6) {
+        items.push(...await Promise.all(previews.slice(i,i+6).map(r=>api("/api/reports/"+encodeURIComponent(r.id)))));
+      }
+    }
     const columns=["고유 ID","작성 시각","종류","제목","요약","본문","관련 프로젝트","출처","상세 주소"];
     const records=items.map(r=>[r.id,dateText(r.publishedAt),reportLabels[r.type],r.title,r.summary,r.body,r.linkedProjects.map(p=>p.repo).join(", "),
       r.sources.map(s=>s.label+" "+s.url).join("\n"),location.origin+urlFor("reports",r.id)]);
@@ -493,12 +524,13 @@ async function executeExport(type) {
 const actions={
   create:()=>popup("새 자료 등록",`<div class="actions">${btn("GitHub 프로젝트","new-project")}${btn("보고서","new-report")}${btn("아이디어","new-idea")}${btn("프로젝트 결합","new-relation")}</div>`),
   close:()=>dialog.close(), "new-project":()=>editProject(), "edit-project":()=>editProject(activeDetail.project),
-  "new-report":newReport, "new-idea":()=>editIdea(), "edit-idea":b=>editIdea(data.ideas.find(i=>i.id===b.dataset.id)), "new-relation":newRelation,
+  "new-report":newReport, "new-idea":()=>editIdea(), "edit-idea":b=>editIdea(data.ideas.items.find(i=>i.id===b.dataset.id)), "new-relation":newRelation,
   "idea-history":async b=>{
-    const records=await api("/api/ideas/"+encodeURIComponent(b.dataset.id)+"/history");
+    const records=await allPages("/api/ideas/"+encodeURIComponent(b.dataset.id)+"/history",new URLSearchParams());
     popup("아이디어 변경 이력",records.map(r=>`<details><summary>${dateText(r.at)} · ${esc(statusLabels[r.data.status])} · ${esc(r.data.title)}</summary><p class="prose">${esc(r.data.body)}</p></details>`).join(""));
   },
   "toggle-watch":async()=>{const p=activeDetail.project;await save({projects:[{repo:p.repo,watched:!p.watched}]});},
+  page:b=>alter({[b.dataset.key]:b.dataset.value},{reset:false}),
   "clear-filters":()=>go(location.pathname,{scroll:false}), days:b=>alter({days:b.dataset.value}),
   "chart-days":b=>{days=Number(b.dataset.value);route();},
   "idea-status":b=>alter({status:b.dataset.value}), "report-type":b=>alter({type:b.dataset.value}),

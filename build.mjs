@@ -11,5 +11,6 @@ for (const [path, file, type] of [
   assets[path] = [type, await readFile(new URL("./public/" + file, import.meta.url), "utf8")];
 }
 const source = await readFile(new URL("./src/worker.js", import.meta.url), "utf8");
+const queries = await readFile(new URL("./src/queries.js", import.meta.url), "utf8");
 await mkdir("dist/server", { recursive: true });
-await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n" + source);
+await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n" + queries + "\n" + source);
