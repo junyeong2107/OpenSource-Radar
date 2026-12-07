@@ -1,10 +1,10 @@
 const names = {code:"소스 코드",metrics:"기술 분석",data:"저장소",idea:"개발 아이디어"};
 const ship = `<svg class="boat" viewBox="0 0 260 166" aria-hidden="true">
   <defs>
-    <linearGradient id="hull-glass" x2=".2" y2="1" gradientUnits="objectBoundingBox">
-      <stop stop-color="#4c696e" stop-opacity=".36"/><stop offset="1" stop-color="#24414a" stop-opacity=".86"/>
+    <linearGradient id="hull-glass" x2="20%" y2="100%">
+      <stop stop-color="#b7d0ca" stop-opacity=".34"/><stop offset="1" stop-color="#24414a" stop-opacity=".73"/>
     </linearGradient>
-    <linearGradient id="sail-glass" x2="1" y2="1">
+    <linearGradient id="sail-glass" x2="100%" y2="100%">
       <stop stop-color="#e8f5ee" stop-opacity=".48"/><stop offset="1" stop-color="#496c76" stop-opacity=".37"/>
     </linearGradient>
   </defs>
@@ -25,8 +25,8 @@ const ship = `<svg class="boat" viewBox="0 0 260 166" aria-hidden="true">
       const slots = [[76,117],[119,110],[159,102],[198,93]];
       const [x,y] = slots[index];
       return `<g transform="translate(${x} ${y})"><rect x="-4" y="-2" width="26" height="22" rx="2" class="slot" data-slot="${name}" stroke-dasharray="2 4" opacity=".56"/>
-        <g class="installed" data-install="${name}"><rect x="-6" y="-3" width="28" height="24" rx="3" fill="#688a8d" fill-opacity=".75" stroke="#cee4de" stroke-opacity=".85"/>
-        <path d="M-3 16h22" stroke="#b4d6d0" opacity=".55"/><use href="#part-${name}" width="19" height="19"/></g></g>`;
+        <g class="installed" data-install="${name}"><path d="M-6-3 23-6 21 20-4 22Z" fill="#567f84" fill-opacity=".58" stroke="#cee4de" stroke-opacity=".85"/>
+        <path d="M-3 18 20 15" stroke="#b4d6d0" opacity=".55"/><use href="#part-${name}" width="19" height="19"/></g></g>`;
     }).join("")}
   </g>
 </svg>`;
@@ -38,7 +38,9 @@ export function setupAssembly(stage) {
   const pieces = [...stage.querySelectorAll("[data-piece]")];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const installed = new Set();
-  let boat, active, drag, settling = false, suppressedClick;
+  let boat, active, drag, joining, paused, settling = false, suppressedClick;
+  const cancelJoin = () => joining?.cancel();
+  reduced.addEventListener("change", event => { if (event.matches) cancelJoin(); });
 
   function update() {
     if (!installed.size && !active) return;
@@ -76,16 +78,21 @@ export function setupAssembly(stage) {
     const moveFocus = document.activeElement === piece || document.activeElement === fit;
     settling = true;
     update();
-    if (!reduced.matches && !document.hidden) {
+    if (!reduced.matches && !paused) {
       const dx = slotBox.x + slotBox.width/2 - pieceBox.x - pieceBox.width/2;
       const dy = slotBox.y + slotBox.height/2 - pieceBox.y - pieceBox.height/2;
-      const animation = piece.animate([
+      const scaleX = slotBox.width / piece.offsetWidth;
+      const scaleY = slotBox.height / piece.offsetHeight;
+      const matrix = new DOMMatrix(current);
+      const x = matrix.m41, y = matrix.m42;
+      joining = piece.animate([
         {transform:current},
         {transform:`translate(${dx*.64}px,${dy*.64-10}px) ${current} rotate(-7deg) scale(.76)`,offset:.58},
-        {transform:`translate(${dx}px,${dy}px) scale(.26,.43)`,opacity:.83}
-      ], {duration:390,easing:"ease-in",fill:"both"});
-      await animation.finished.catch(() => {});
-      animation.cancel();
+        {transform:`translate(${x+dx}px,${y+dy}px) skewY(-7deg) scale(${scaleX},${scaleY})`,opacity:.88}
+      ], {duration:430,easing:"cubic-bezier(.28,.55,.28,1)",fill:"both"});
+      await joining.finished.catch(() => {});
+      cancelJoin();
+      joining = undefined;
     }
     const restoreFocus = moveFocus && [piece,fit,document.body].includes(document.activeElement);
     piece.hidden = true;
@@ -108,10 +115,12 @@ export function setupAssembly(stage) {
     link.textContent = "기술 탐색으로";
     status.append(link);
     if (restoreFocus) link.focus({preventScroll:true});
-    boat.dataset.sailing = "";
-    boat.addEventListener("animationend", event => {
-      if(event.target===boat) progress.textContent = "결합 4/4 · 데이터 돛단배가 출항했습니다.";
-    });
+    if (!reduced.matches) {
+      boat.dataset.sailing = "";
+      boat.addEventListener("animationend", event => {
+        if(event.target===boat) progress.textContent = "결합 4/4 · 데이터 돛단배가 출항했습니다.";
+      });
+    }
   }
 
   function finishDrag(event) {
@@ -121,10 +130,11 @@ export function setupAssembly(stage) {
     if (!moving) return;
     suppressedClick = piece;
     setTimeout(() => { if (suppressedClick === piece) suppressedClick = undefined; },0);
-    const bounds = boat.getBoundingClientRect();
-    const nearHull = event.clientX >= bounds.left - 15 && event.clientX <= bounds.right + 15
-      && event.clientY >= bounds.top + bounds.height*.37 && event.clientY <= bounds.bottom + 20;
-    if (event.type === "pointerup" && nearHull) install(piece);
+    const slot = boat.querySelector(`[data-slot="${piece.dataset.piece}"]`).getBoundingClientRect();
+    const pad = Math.min(12,slot.width*.3);
+    const onSlot = event.clientX >= slot.left-pad && event.clientX <= slot.right+pad
+      && event.clientY >= slot.top-pad && event.clientY <= slot.bottom+pad;
+    if (event.type === "pointerup" && onSlot) install(piece);
     else resetOffset(piece);
   }
 
@@ -134,7 +144,7 @@ export function setupAssembly(stage) {
     drag = {id:event.pointerId,piece,x:event.clientX,y:event.clientY,moving:false};
     piece.setPointerCapture(event.pointerId);
   });
-  stage.addEventListener("pointermove", event => {
+  function moveDrag(event) {
     if (!drag || event.pointerId !== drag.id) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     if (!drag.moving && Math.hypot(dx,dy) < 5) return;
@@ -145,12 +155,21 @@ export function setupAssembly(stage) {
     }
     drag.piece.style.setProperty("--drag-x",dx + "px");
     drag.piece.style.setProperty("--drag-y",dy + "px");
-  });
+  }
+  stage.addEventListener("pointermove",moveDrag);
   for (const event of ["pointerup","pointercancel","lostpointercapture"]) stage.addEventListener(event,finishDrag);
   stage.addEventListener("click", event => {
     const piece = event.target.closest("[data-piece]");
     if (piece && piece !== suppressedClick) select(piece);
   });
   fit.addEventListener("click", () => install(active));
-  return {select};
+  return {select,setPaused(value) {
+    paused = value;
+    if (value) cancelJoin();
+  },resumeDrag(piece,start,last,end) {
+    if (drag || settling || piece.hidden) return;
+    drag = {id:start.pointerId,piece,x:start.clientX,y:start.clientY,moving:false};
+    if (last) moveDrag(last);
+    if (end) finishDrag(end);
+  }};
 }

@@ -2,6 +2,7 @@ const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const route = (kind, id) => "/" + kind + "/" + encodeURIComponent(id);
 const date = new Intl.DateTimeFormat("ko-KR", {dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Seoul"});
+const day = new Intl.DateTimeFormat("ko-KR", {dateStyle:"medium",timeZone:"Asia/Seoul"});
 const number = new Intl.NumberFormat("ko-KR");
 const reportTypes = {daily:"일간 동향",weekly:"주간 연구",monthly:"월간 연구",deep:"심층 분석",urgent:"긴급 보고"};
 const load = async path => {
@@ -59,14 +60,14 @@ if ("IntersectionObserver" in window) {
 }
 document.addEventListener("visibilitychange",()=>document.documentElement.toggleAttribute("data-tab-hidden",document.hidden));
 
-function onApproach(section, callback) {
+function onApproach(section, callback, rootMargin="140px") {
   if (!("IntersectionObserver" in window)) return callback();
   const observer = new IntersectionObserver(entries => {
     if (entries.some(entry => entry.isIntersecting)) {
       observer.disconnect();
       callback();
     }
-  }, {rootMargin:"140px"});
+  }, {rootMargin});
   observer.observe(section);
 }
 
@@ -120,7 +121,7 @@ discovery.addEventListener("click", event => {
   for (const entry of discovery.querySelectorAll("[data-view]")) entry.setAttribute("aria-pressed", String(entry === button));
   showDiscovery();
 });
-onApproach(discovery, () => { if (!started) showDiscovery(); });
+onApproach(discovery, () => { if (!started) showDiscovery(); }, "-12px 0px");
 
 const research = $("#research-results");
 async function showResearch() {
@@ -139,7 +140,7 @@ const folders = $("#report-folders");
 const outcomes = $("#outcome-cards");
 function reportMeta(report) {
   const published = report.publishedAt && !Number.isNaN(Date.parse(report.publishedAt))
-    ? `<time datetime="${escape(report.publishedAt)}">${date.format(new Date(report.publishedAt))}</time>` : "";
+    ? `<time datetime="${escape(report.publishedAt)}" title="${date.format(new Date(report.publishedAt))}">${day.format(new Date(report.publishedAt))}</time>` : "";
   const count = Array.isArray(report.linkedProjects) ? "프로젝트 " + number.format(report.linkedProjects.length) + "개" : "";
   const internal = /^phase\d/i.test(report.id) || /^phase\s*\d/i.test(report.title);
   return `<span>${escape(internal?"개발·운영":reportTypes[report.type] ?? report.type)}</span>${published}${count?`<span>${count}</span>`:""}`;
@@ -179,18 +180,22 @@ onApproach($("#workspace"), showWorkspace);
 const intro = $("#intro");
 const assembly = $(".assembly");
 let visible = true;
-const pause = () => intro.toggleAttribute("data-paused", document.hidden || !visible);
+const pause = () => {
+  intro.toggleAttribute("data-paused", document.hidden || !visible);
+  game?.setPaused(intro.hasAttribute("data-paused"));
+};
+let game, loadingGame;
 if ("IntersectionObserver" in window) {
   new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
+    visible = entry.intersectionRatio >= .01;
     pause();
-  }).observe(intro);
+  },{threshold:.01}).observe(intro);
 }
 document.addEventListener("visibilitychange", pause);
-let game, loadingGame;
 function prepareGame() {
   loadingGame ??= import("/assembly.js").then(module => {
     game = module.setupAssembly(assembly);
+    pause();
     return game;
   }).catch(() => { loadingGame = undefined; });
   return loadingGame;
@@ -200,6 +205,32 @@ assembly.addEventListener("pointerover", event => {
 });
 assembly.addEventListener("focusin", event => {
   if (event.target.closest("[data-piece]")) prepareGame();
+});
+// Capture the initial gesture while the optional module is still in flight.
+assembly.addEventListener("pointerdown", event => {
+  const piece = event.target.closest("[data-piece]");
+  if (game || !piece || event.pointerType === "touch" || event.button !== 0) return;
+  const start = {pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY};
+  let last, end;
+  function track(update) {
+    if (update.pointerId !== start.pointerId) return;
+    if (update.type === "pointermove") last = update;
+    else {
+      end = update;
+      stop();
+    }
+  }
+  const events = ["pointermove","pointerup","pointercancel","lostpointercapture"];
+  function stop() {
+    for (const name of events) assembly.removeEventListener(name,track);
+  }
+  for (const name of events) assembly.addEventListener(name,track);
+  piece.setPointerCapture(start.pointerId);
+  prepareGame().then(loaded => {
+    stop();
+    if (end && end.type !== "pointerup") return;
+    loaded?.resumeDrag(piece,start,last,end);
+  });
 });
 assembly.addEventListener("click", async event => {
   const piece = event.target.closest("[data-piece]");

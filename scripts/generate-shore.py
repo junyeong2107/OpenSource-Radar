@@ -48,12 +48,13 @@ im.save(Path(sys.argv[1]), 'WEBP', quality=77, method=6)
 # Match the animated foam coordinates to the same raster shoreline curve.
 points = [(int(i),round(float(edge[0,i])*h,1)) for i in range(0,w,6)]
 points.append((w,round(float(edge[0,-1])*h,1)))
-curves = []
-for offset,strength in [(-14,.29),(1,.68),(6,.32)]:
-    line = " ".join(f"{x},{y+offset:.1f}" for x,y in points)
-    curves.append(f'<polyline points="{line}" opacity="{strength}"/>')
+line = " ".join(f"{x},{y+1:.1f}" for x,y in points)
 Path(sys.argv[1]).with_name("foam.svg").write_text(
     f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">'
+    f'<defs><polyline id="edge" points="{line}"/></defs>'
     '<g fill="none" stroke="#e5ece2" stroke-width="1.35" stroke-dasharray="7 1 3 4 12 2 9 6 4 7">'
-    + "".join(curves) + '</g></svg>'
+    '<use href="#edge" y="-15" opacity=".29" stroke-dashoffset="7"/>'
+    '<use href="#edge" opacity=".68"/>'
+    '<use href="#edge" y="5" opacity=".32" stroke-dashoffset="14"/>'
+    '</g></svg>'
 )

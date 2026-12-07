@@ -87,9 +87,14 @@ test("성장률은 지표별 최신 시각과 비교 기간에 가까운 관측�
 });
 test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초기 복구와 MCP",async t=>{
   const dir=mkdtempSync(join(tmpdir(),"radar-test-"));
-  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let db, restored;
+  t.after(()=>{
+    db?.close();
+    restored?.close();
+    rmSync(dir,{recursive:true,force:true});
+  });
   const file=join(dir,"test.sqlite");
-  let db=binding(file);
+  db=binding(file);
   assert.equal((await call(db,"/api/status")).data.projects,0);
   const writes=await Promise.all([call(db,"/api/write",sample),call(db,"/api/write",sample)]);
   assert.ok(writes.every(w=>w.res.ok),JSON.stringify(writes.map(w=>w.data)));
@@ -108,8 +113,9 @@ test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초�
     reports:[{...sample.reports[0],body:"본문 덮어쓰기"}]})).res.status,409);
   const backfill=await call(db,"/api/write",{schemaVersion:1,requestId:"qa-3",projects:[{repo:"test-qa/example-renamed",stars:11,observedAt:"2026-11-15T01:00:00Z"}]});
   assert.ok(backfill.res.ok,JSON.stringify(backfill.data));
-  db.close(); db=binding(file,false);
-  t.after(()=>db.close());
+  db.close();
+  db=undefined;
+  db=binding(file,false);
   const detail=await call(db,"/api/projects/"+id);
   assert.ok(detail.res.ok,JSON.stringify(detail.data));
   assert.equal(detail.data.project.repo,"test-qa/example-renamed");
@@ -127,8 +133,7 @@ test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초�
   assert.equal(backup.tables.projects.length,2);
   assert.equal(backup.tables.idea_revisions.length,2);
   assert.equal((await call(db,"/api/restore",backup)).res.status,409);
-  const restored=binding(join(dir,"restored.sqlite"));
-  t.after(()=>restored.close());
+  restored=binding(join(dir,"restored.sqlite"));
   assert.equal((await call(restored,"/api/restore",{...backup,checksum:"invalid"})).res.status,400);
   const restoredResult=await call(restored,"/api/restore",backup);
   assert.ok(restoredResult.res.ok,JSON.stringify(restoredResult.data));

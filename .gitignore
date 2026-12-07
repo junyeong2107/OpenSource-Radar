@@ -8,3 +8,10 @@ node_modules/
 *.db
 *.db-*
 opensource-radar-backup*.json
+
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Local design references
+/references/
