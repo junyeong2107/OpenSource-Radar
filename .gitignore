@@ -1,0 +1,10 @@
+dist/
+node_modules/
+.wrangler/
+.env*
+!.env.example
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+opensource-radar-backup*.json

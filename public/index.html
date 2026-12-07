@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko" data-theme="auto">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="GitHub 오픈소스 분석과 보고서 보관함">
+<title>OpenSource Radar</title><link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/radar.css"><script src="/radar.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#content">본문으로 이동</a>
+<div class="layout">
+  <aside id="sidebar" class="sidebar">
+    <a class="brand" href="/"><img src="/icon.svg" width="36" height="36" alt=""><span>OpenSource Radar<small>오픈소스 분석 보관함</small></span></a>
+    <nav id="navigation" aria-label="주 메뉴"></nav>
+    <div class="sidebar-foot"><span class="lock-dot"></span> 본인만 접근</div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <button type="button" id="menu" class="quiet icon-button" aria-label="메뉴" aria-expanded="false" aria-controls="sidebar">☰</button>
+      <form id="quick-search" class="quick-search" role="search"><label class="sr-only" for="quick">통합 검색</label><input id="quick" name="q" placeholder="저장소, 기술 분야, 보고서 검색"><button class="quiet" type="submit">검색</button></form>
+      <button type="button" id="theme" class="quiet" aria-label="화면 테마 선택">화면 테마</button>
+      <button type="button" class="primary" data-action="create">등록</button>
+    </header>
+    <main id="content" tabindex="-1"><p class="panel empty">저장된 데이터를 불러오는 중입니다.</p></main>
+  </div>
+</div>
+<dialog id="dialog"><div id="dialog-body"></div></dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
