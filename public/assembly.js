@@ -12,6 +12,9 @@ const ship = `<svg class="boat" viewBox="0 0 260 166" aria-hidden="true">
     <path d="M17 105 58 93l173-22 17 7-23 40-43 27-103 11-41-16Z" fill="url(#hull-glass)" stroke-width="1.8"/>
     <path d="M17 105q66 18 231-27L208 93 57 115Z" fill="#456369" fill-opacity=".66"/>
     <path d="M27 120q70 30 206-24M39 139q58 20 178-18M66 114l12 41m33-49 8 45m34-54 3 49m35-59-2 51m33-58-9 43" opacity=".72"/>
+    <g class="wake" stroke="#e9f4ed" stroke-width="1.35">
+      <path d="M34 129 Q12 143 -24 153 M45 137 Q13 156 -44 165 M55 147 Q21 170 -19 177"/>
+    </g>
     <g class="sail">
       <path d="m151 9 10 98" stroke-width="2.2"/>
       <path d="M150 13 79 95l76-10Z" fill="url(#sail-glass)" stroke-width="1.3"/>
@@ -22,7 +25,8 @@ const ship = `<svg class="boat" viewBox="0 0 260 166" aria-hidden="true">
       const slots = [[76,117],[119,110],[159,102],[198,93]];
       const [x,y] = slots[index];
       return `<g transform="translate(${x} ${y})"><rect x="-4" y="-2" width="26" height="22" rx="2" class="slot" data-slot="${name}" stroke-dasharray="2 4" opacity=".56"/>
-        <use class="installed" data-install="${name}" href="#part-${name}" width="19" height="19"/></g>`;
+        <g class="installed" data-install="${name}"><rect x="-6" y="-3" width="28" height="24" rx="3" fill="#688a8d" fill-opacity=".75" stroke="#cee4de" stroke-opacity=".85"/>
+        <path d="M-3 16h22" stroke="#b4d6d0" opacity=".55"/><use href="#part-${name}" width="19" height="19"/></g></g>`;
     }).join("")}
   </g>
 </svg>`;
@@ -52,6 +56,7 @@ export function setupAssembly(stage) {
     }
     if (active) active.setAttribute("aria-pressed","false");
     active = piece;
+    for (const slot of boat.querySelectorAll(".slot")) slot.toggleAttribute("data-active",slot.dataset.slot===piece.dataset.piece);
     piece.setAttribute("aria-pressed","true");
     update();
   }
@@ -76,8 +81,9 @@ export function setupAssembly(stage) {
       const dy = slotBox.y + slotBox.height/2 - pieceBox.y - pieceBox.height/2;
       const animation = piece.animate([
         {transform:current},
-        {transform:`translate(${dx}px,${dy}px) ${current} scale(.27)`,opacity:.36}
-      ], {duration:280,easing:"ease-in",fill:"both"});
+        {transform:`translate(${dx*.64}px,${dy*.64-10}px) ${current} rotate(-7deg) scale(.76)`,offset:.58},
+        {transform:`translate(${dx}px,${dy}px) scale(.26,.43)`,opacity:.83}
+      ], {duration:390,easing:"ease-in",fill:"both"});
       await animation.finished.catch(() => {});
       animation.cancel();
     }
@@ -103,9 +109,9 @@ export function setupAssembly(stage) {
     status.append(link);
     if (restoreFocus) link.focus({preventScroll:true});
     boat.dataset.sailing = "";
-    boat.addEventListener("animationend", () => {
-      progress.textContent = "결합 4/4 · 데이터 돛단배가 출항했습니다.";
-    }, {once:true});
+    boat.addEventListener("animationend", event => {
+      if(event.target===boat) progress.textContent = "결합 4/4 · 데이터 돛단배가 출항했습니다.";
+    });
   }
 
   function finishDrag(event) {

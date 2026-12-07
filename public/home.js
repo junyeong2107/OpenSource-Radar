@@ -13,7 +13,7 @@ const message = text => `<p class="home-state">${escape(text)}</p>`;
 const error = '<p class="home-state">자료를 불러오지 못했습니다.<br><button type="button" data-retry>다시 시도</button></p>';
 
 // Keep an explicit section link in place while the sections above it finish loading.
-const sectionHashes = new Set(["#discovery","#research","#workspace"]);
+const sectionHashes = new Set(["#intro","#discovery","#research","#workspace"]);
 let anchorTarget = sectionHashes.has(location.hash) ? location.hash : "";
 let anchorFrame;
 function alignSection() {
@@ -39,6 +39,25 @@ document.addEventListener("click", event => {
     alignSection();
   }
 });
+
+const sceneLinks = [...document.querySelectorAll(".scene-index a")];
+if ("IntersectionObserver" in window) {
+  const scenes = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const shown = entry.isIntersecting;
+      entry.target.toggleAttribute("data-visible",shown);
+      if (shown) {
+        const active = "#"+entry.target.id;
+        for (const link of sceneLinks) {
+          if (link.hash===active) link.setAttribute("aria-current","location");
+          else link.removeAttribute("aria-current");
+        }
+      }
+    }
+  },{rootMargin:"-24% 0px -64% 0px"});
+  for (const hash of sectionHashes) scenes.observe($(hash));
+}
+document.addEventListener("visibilitychange",()=>document.documentElement.toggleAttribute("data-tab-hidden",document.hidden));
 
 function onApproach(section, callback) {
   if (!("IntersectionObserver" in window)) return callback();
@@ -73,16 +92,16 @@ async function showDiscovery() {
   try {
     const {items} = await load("/api/projects?limit=5&" + config.params);
     if (stamp !== version) return;
-    discoveryResults.innerHTML = items.length ? items.map(p => {
+    discoveryResults.innerHTML = items.length ? items.map((p,index) => {
       const tech = [p.category,p.language].filter(Boolean).join(" · ");
       const stats = [["Star",p.stars],["Fork",p.forks]].filter(([,n]) => n != null)
         .map(([name,n]) => name + " " + number.format(n)).join(" · ");
       let reason = p.scoreReason;
       if (!reason && selectedView === "priority" && p.score != null) reason = "우선 검토 대상 · 평가 " + number.format(p.score) + "점";
-      return `<article class="project-row"><div>
+      return `<article class="project-row" ${index===0?"data-featured":""}><div>
         ${tech ? `<small class="topic">${escape(tech)}</small>` : ""}
         <h3><a href="${route("projects",p.id)}">${escape(p.repo)}</a></h3>
-        ${p.summary ? `<p>${escape(p.summary)}</p>` : ""}
+        ${p.summary ? `<p>${escape(p.summary.length===105 ? p.summary.replace(/\s+\S*$/,"") + "…" : p.summary)}</p>` : ""}
         ${selectedView === "priority" && reason ? `<p>${escape(reason)}</p>` : ""}
         </div><span class="stats">${escape(stats)}</span></article>`;
     }).join("") : message("이 분류에 저장된 프로젝트가 없습니다.");
@@ -104,37 +123,16 @@ discovery.addEventListener("click", event => {
 onApproach(discovery, () => { if (!started) showDiscovery(); });
 
 const research = $("#research-results");
-function researchFlow(relation, projects) {
-  const endpoints = [projects.get(relation.from),projects.get(relation.to)];
-  if (!endpoints.every(Boolean)) return "";
-  const details = p => [p.coreTechnologies,p.algorithms,p.modules,p.applications,p.developmentPlan].filter(Boolean).length;
-  const [source,target] = endpoints.sort((a,b) => details(b) - details(a));
-  const analysis = [source.coreTechnologies,source.algorithms,source.modules].filter(Boolean).join(" · ");
-  const application = source.applications;
-  const opportunity = source.developmentPlan;
-  const stage = (label, content) => `<li><small>${label}</small>${content}</li>`;
-  const link = (p, label) => `<a href="${route("projects",p.id)}">${escape(label ?? p.repo)}</a>`;
-  return `<ol class="research-flow">
-    ${stage("분석한 오픈소스",link(source) + (source.verification ? `<p>${escape(source.verification)}</p>` : ""))}
-    ${analysis ? stage("핵심 기술·재사용 모듈",`<p>${escape(analysis)}</p>` + link(source,"분석 보기")) : ""}
-    ${application ? stage("기술 응용",`<p>${escape(application)}</p>` + link(source,"응용 내용 보기")) : ""}
-    ${stage("기술 결합",`<strong>${escape(relation.title)}</strong>${relation.body ? `<p>${escape(relation.body)}</p>` : ""}` + link(target))}
-    ${opportunity ? stage("개발 방향",`<p>${escape(opportunity)}</p>` + link(source,"개발 계획 보기")) : ""}
-  </ol>`;
-}
-
 async function showResearch() {
   try {
-    const {items,projects} = await load("/api/relations?view=research&limit=3");
-    const names = new Map(projects.map(project => [project.id,project]));
-    research.innerHTML = items.map(item => researchFlow(item,names)).join("") || message("등록된 기술 연결이 없습니다. 기술 분석과 개별 응용 연구는 위 메뉴에서 확인할 수 있습니다.");
+    const {setupResearch} = await import("/research.js");
+    setupResearch(research,{load,escape,route,message,error,alignSection});
   } catch {
-    research.innerHTML = error;
-  } finally {
-    alignSection();
+    const panel=research.querySelector("#research-panel");
+    panel.innerHTML=error;
+    panel.querySelector("[data-retry]").addEventListener("click",showResearch,{once:true});
   }
 }
-research.addEventListener("click", event => { if (event.target.closest("[data-retry]")) showResearch(); });
 onApproach($("#research"), showResearch);
 
 const folders = $("#report-folders");
@@ -143,20 +141,31 @@ function reportMeta(report) {
   const published = report.publishedAt && !Number.isNaN(Date.parse(report.publishedAt))
     ? `<time datetime="${escape(report.publishedAt)}">${date.format(new Date(report.publishedAt))}</time>` : "";
   const count = Array.isArray(report.linkedProjects) ? "프로젝트 " + number.format(report.linkedProjects.length) + "개" : "";
-  return [escape(reportTypes[report.type] ?? report.type),published,count].filter(Boolean).join(" · ");
+  const internal = /^phase\d/i.test(report.id) || /^phase\s*\d/i.test(report.title);
+  return `<span>${escape(internal?"개발·운영":reportTypes[report.type] ?? report.type)}</span>${published}${count?`<span>${count}</span>`:""}`;
 }
 
 async function showWorkspace() {
   try {
-    const {items} = await load("/api/reports?view=workspace&limit=6");
+    const [{items},ideas] = await Promise.all([
+      load("/api/reports?view=workspace&limit=6"),
+      load("/api/ideas?limit=6").catch(()=>null),
+    ]);
     folders.innerHTML = items.map(r => `<a class="report-folder" href="${route("reports",r.id)}">
       <strong>${escape(r.title)}</strong><span class="report-meta">${reportMeta(r)}</span></a>`).join("")
       || message("등록된 보고서가 없습니다.");
-    outcomes.innerHTML = items.filter(r => r.summary?.trim()).map(r => `<article class="outcome">
-      <small class="report-meta">${escape(reportTypes[r.type] ?? r.type)}</small>
-      <h4><a href="${route("reports",r.id)}">${escape(r.title)}</a></h4><p>${escape(r.summary)}</p>
-      ${r.linkedProjects?.length ? `<div class="outcome-projects">${r.linkedProjects.map(p => `<a href="${route("projects",p.id)}">${escape(p.repo)}</a>`).join("")}</div>` : ""}
-      </article>`).join("") || message("요약이 등록된 최근 보고서가 없습니다.");
+    const names = new Map((ideas?.projects ?? []).map(project=>[project.id,project]));
+    const types = {application:"응용 연구",combination:"결합 연구",monetization:"수익화 연구",development:"개발 아이디어"};
+    const states = {pending:"검토 대기",review:"검토 중",candidate:"개발 후보",building:"개발 진행",hold:"보류",excluded:"제외"};
+    outcomes.innerHTML = ideas?.items.map(idea => {
+      const linked = idea.projectIds.map(id=>names.get(id)).filter(Boolean);
+      const related = items.filter(report=>report.linkedProjects?.some(project=>idea.projectIds.includes(project.id)));
+      return `<article class="outcome"><small class="report-meta">${escape(types[idea.type] ?? "연구 아이디어")}${idea.status ? " · "+escape(states[idea.status] ?? "") : ""}</small>
+        <h4><a href="/search?q=${encodeURIComponent(idea.title)}">${escape(idea.title)}</a></h4>
+        ${idea.body ? `<p>${escape(idea.body)}</p>` : ""}
+        <div class="outcome-projects">${linked.map(p=>`<a href="${route("projects",p.id)}">${escape(p.repo)}</a>`).join("")}
+        ${related.length ? `<a href="${route("reports",related[0].id)}">관련 보고서</a>` : ""}</div></article>`;
+    }).join("") || message(ideas?"등록된 연구 결과가 없습니다.":"연구 결과를 불러오지 못했습니다.");
   } catch {
     folders.innerHTML = error;
     outcomes.replaceChildren();

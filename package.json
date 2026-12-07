@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test",
-    "check": "npm run build && node --check src/worker.js && node --check src/queries.js && node --check public/home.js && node --check public/assembly.js && node --check public/radar.js && node --check public/export.js && npm test",
+    "check": "npm run build && node --check src/worker.js && node --check src/queries.js && node --check public/home.js && node --check public/research.js && node --check public/assembly.js && node --check public/radar.js && node --check public/export.js && npm test",
     "benchmark": "node scripts/benchmark.mjs"
   }
 }

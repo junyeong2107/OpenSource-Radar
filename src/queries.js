@@ -220,8 +220,14 @@ function relationOptions(where="") {
 async function relationsPageData(db, params) {
   const page=paging(params,"relationPage");
   const rows=await all(db,relationOptions()+" ORDER BY project_id,related_id,title LIMIT ? OFFSET ?",page.size+1,page.offset);
-  const result=pageRows(rows,page,r=>({...rowData(r),from:r.project_id,to:r.related_id}));
-  return {...result,projects:await projectNames(db,result.items.flatMap(r=>[r.from,r.to]),params.get("view")==="research")};
+  const research=params.get("view")==="research";
+  const result=pageRows(rows,page,r=>{
+    const {sourceId,targetId,...relation}=rowData(r);
+    const endpoints=[r.project_id,r.related_id];
+    const directionKnown=sourceId!==targetId && endpoints.includes(sourceId) && endpoints.includes(targetId);
+    return {...relation,from:r.project_id,to:r.related_id,...(research ? {directionKnown,...(directionKnown ? {sourceId,targetId} : {})} : {})};
+  });
+  return {...result,projects:await projectNames(db,result.items.flatMap(r=>[r.from,r.to]),research)};
 }
 async function operationsData(db, params) {
   const page=paging(params), issues=paging(params,"issuePage");

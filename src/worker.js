@@ -327,15 +327,19 @@ async function write(db, input) {
     }
     for (const [i, raw] of relations.entries()) {
       record(raw,"결합 관계");
-      const ids=[findProject(raw.from),findProject(raw.to)].sort();
+      const sourceId=findProject(raw.from), targetId=findProject(raw.to);
+      const ids=[sourceId,targetId].sort();
       if (ids[0] === ids[1]) fail("서로 다른 프로젝트를 선택해 주세요.");
-      const relation = {title:required(raw.title,"결합 제목",250),body:str(raw.body ?? "","결합 내용",30000)};
+      const relation = {title:required(raw.title,"결합 제목",250),body:str(raw.body ?? "","결합 내용",30000),sourceId,targetId};
       const key=JSON.stringify([...ids,relation.title]);
       if (relatedKeys.has(key)) fail("같은 결합 방식이 중복됐습니다.",409);
       relatedKeys.add(key);
       const old=await get(`SELECT data FROM relation_revisions WHERE project_id=? AND related_id=?
         AND json_extract(data,'$.title')=? ORDER BY at DESC,id DESC LIMIT 1`,...ids,relation.title);
-      if (old && same(rowData(old),relation)) continue;
+      if (old) {
+        const previous=rowData(old);
+        if (same(previous,relation) || (!previous.sourceId && previous.title===relation.title && previous.body===relation.body)) continue;
+      }
       queue("INSERT INTO relations VALUES (?,?,?) ON CONFLICT(project_id,related_id) DO UPDATE SET data=excluded.data",...ids,encode(relation));
       queue("INSERT INTO relation_revisions VALUES (?,?,?,?,?)",requestId+":r:"+i,...ids,now,encode(relation)); counts.relations++;
     }
@@ -395,7 +399,7 @@ async function state(db) {
     baselines:Object.fromEntries(metrics.map((s,i) => [periods[i][0],Object.fromEntries(s.results.map(x => [x.project_id,x]))])),
   };
 }
-async function projectDetail(db, projectId, params) {
+async function projectDetail(db, projectId, params, isOwner) {
   const sections = {
     growth: "SELECT at,stars,forks FROM growth WHERE project_id=? ORDER BY at DESC",
     history: "SELECT at,data FROM project_revisions WHERE project_id=? ORDER BY at DESC,id DESC",
@@ -403,7 +407,7 @@ async function projectDetail(db, projectId, params) {
     reports: `SELECT ${reportPreview} FROM reports r JOIN report_projects l ON r.id=l.report_id WHERE l.project_id=? ORDER BY r.published_at DESC,r.id`,
     relationHistory: "SELECT at,project_id,related_id,data FROM relation_revisions WHERE (project_id=? OR related_id=?) ORDER BY at DESC,id DESC",
   };
-  const keys=Object.keys(sections);
+  const keys=Object.keys(sections).filter(key=>isOwner || (key!=="history" && key!=="relationHistory"));
   const relationPage=paging(params,"optionsPage",20);
   const pages=Object.fromEntries(keys.map(key=>[key,paging(params,key+"Page",20)]));
   const [p,relations,...results]=await db.batch([
@@ -416,13 +420,14 @@ async function projectDetail(db, projectId, params) {
   const history = r => ({at:r.at,data:rowData(r)});
   const mappers={growth:r=>r,history,evaluations:history,reports:rowData,
     relationHistory:r=>({...history(r),from:r.project_id,to:r.related_id})};
-  const result={project:{...rowData(project),updatedAt:project.updated_at},pages:{}};
+  const record = rowData(project);
+  const result={project:{...(isOwner ? record : withoutWatch(record)),updatedAt:project.updated_at},pages:{},history:[],relationHistory:[]};
   keys.forEach((key,i)=>{
     const page=pageRows(results[i].results,pages[key],mappers[key]);
     result[key]=key==="growth"?page.items.reverse():page.items;
     result.pages[key]={page:page.page,hasNext:page.hasNext};
   });
-  const last=results[keys.indexOf("history")].results[pages.history.size];
+  const last=isOwner ? results[keys.indexOf("history")].results[pages.history.size] : null;
   result.previousRevision=last?rowData(last):null;
   const options=pageRows(relations.results,relationPage,r=>({...rowData(r),from:r.project_id,to:r.related_id}));
   result.relations=options.items;
@@ -516,7 +521,7 @@ async function summary(db) {
   ]);
   return {...counts.results[0],lastRun:last.results[0] ? rowData(last.results[0]) : null};
 }
-async function mcp(req,db) {
+async function mcp(req,db,isOwner) {
   const packet = await readJson(req);
   const requestId = packet?.id ?? null;
   const result = (value) => respond({jsonrpc:"2.0",id:requestId,result:value});
@@ -533,6 +538,7 @@ async function mcp(req,db) {
   const name = packet.params?.name;
   const content = (value,isError) => result({content:[{type:"text",text:JSON.stringify(value)}],isError});
   if (!mcpTools.some(t => t.name === name)) return content({error:"알 수 없는 도구입니다."},true);
+  if (!isOwner) return content({error:"사이트 소유자만 이용할 수 있습니다.",status:403},true);
   try {
     return content(name === "radar_status" ? await summary(db) : await write(db,packet.params?.arguments),false);
   } catch (err) {
@@ -566,16 +572,38 @@ async function measuredRead(db, handler, params) {
   if (statements && statements===measured) metrics.push(`d1_rows;desc="${rows}"`);
   return Response.json(payload,{headers:{...headers,"server-timing":metrics.join(", ")}});
 }
+const ownerPages = new Set(["/dashboard","/operations","/watchlist"]);
+const ownerReads = new Set(["/api/backup","/api/dashboard","/api/runs","/api/state","/api/status","/integration.md"]);
+function withoutWatch(project) {
+  const {watched,...publicProject} = project;
+  return publicProject;
+}
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const path = url.pathname;
+    const account = req.headers.get("oai-authenticated-user-email")?.trim().toLowerCase();
+    const owner = env.RADAR_OWNER_EMAIL?.trim().toLowerCase();
+    const isOwner = Boolean(account && owner && account === owner && req.headers.get("oai-authenticated-user-id"));
     try {
-      // Hosted owner-only Sites dispatch authenticates both browser and service callers.
+      if (!isOwner && ownerPages.has(path)) {
+        if (!account && (req.method === "GET" || req.method === "HEAD")) {
+          return new Response(null,{status:302,headers:{...headers,location:"/signin-with-chatgpt?return_to="+encodeURIComponent(path)}});
+        }
+        fail("사이트 소유자만 이용할 수 있습니다.",403);
+      }
+      if (!isOwner && (ownerReads.has(path) || /^\/api\/ideas\/[^/]+\/history$/.test(path)
+        || (["/api/projects","/api/reports"].includes(path) &&
+          (url.searchParams.has("watch") || url.searchParams.get("view")==="watchlist")))) {
+        fail("사이트 소유자만 이용할 수 있습니다.",403);
+      }
       if (req.method === "POST") {
         const origin = req.headers.get("origin");
         if (origin && origin !== url.origin) fail("이 사이트에서 요청을 다시 보내 주세요.",403);
-        if (path === "/mcp") return await mcp(req,env.DB);
+        if (path === "/mcp") return await mcp(req,env.DB,isOwner);
+        if (!isOwner && (path === "/api/write" || path === "/api/restore")) {
+          fail("사이트 소유자만 이용할 수 있습니다.",403);
+        }
         if (path === "/api/write") return respond(await write(env.DB,await readJson(req)));
         if (path === "/api/restore") return respond(await restore(env.DB,await readJson(req,8000000)));
       }
@@ -589,12 +617,16 @@ export default {
             Object.assign(assetHeaders,{"cache-control":"private, no-cache",etag});
             if (req.headers.get("if-none-match")===etag) return new Response(null,{status:304,headers:assetHeaders});
           }
-          const body = req.method === "HEAD" ? null : type === "image/webp" ? Uint8Array.from(atob(content), c=>c.charCodeAt(0)) : content;
+          let body = req.method === "HEAD" ? null : type === "image/webp" ? Uint8Array.from(atob(content), c=>c.charCodeAt(0)) : content;
+          if (isOwner && body && type.startsWith("text/html")) body = body.replace('<html lang="ko"', '<html lang="ko" data-radar-owner');
           return new Response(body,{headers:assetHeaders});
         }
         if (path === "/api/status") return respond(await summary(env.DB));
         const queries = {
-          "/api/dashboard": dashboardData, "/api/projects": projectsPage, "/api/reports": reportsPageData,
+          "/api/dashboard": dashboardData, "/api/projects": async (db,params) => {
+            const result = await projectsPage(db,params);
+            return isOwner ? result : {...result,items:result.items.map(withoutWatch)};
+          }, "/api/reports": reportsPageData,
           "/api/ideas": ideasPageData, "/api/relations": relationsPageData, "/api/runs": operationsData,
         };
         if (own(queries,path)) return await measuredRead(env.DB,queries[path],url.searchParams);
@@ -618,7 +650,7 @@ export default {
           let key;
           try { key = decodeURIComponent(match[2]); } catch { fail("주소를 확인해 주세요."); }
           id(key,"주소");
-          return respond(match[1] === "projects" ? await projectDetail(env.DB,key,url.searchParams) : await reportDetail(env.DB,key));
+          return respond(match[1] === "projects" ? await projectDetail(env.DB,key,url.searchParams,isOwner) : await reportDetail(env.DB,key));
         }
       }
       return respond({error:"요청한 주소를 찾을 수 없습니다."},404);

@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 const assets = {};
+const workspaceRail = await readFile(new URL("./public/workspace-rail.html", import.meta.url), "utf8");
 for (const [path, file, type] of [
   ["/", "home.html", "text/html; charset=utf-8"],
   ["/workspace-shell.html", "index.html", "text/html; charset=utf-8"],
   ["/home.css", "home.css", "text/css; charset=utf-8"],
+  ["/workspace.css", "workspace.css", "text/css; charset=utf-8"],
+  ["/research.js", "research.js", "text/javascript; charset=utf-8"],
+  ["/foam.svg", "foam.svg", "image/svg+xml"],
+  ["/folder.svg", "folder.svg", "image/svg+xml"],
   ["/home.js", "home.js", "text/javascript; charset=utf-8"],
   ["/assembly.js", "assembly.js", "text/javascript; charset=utf-8"],
   ["/radar.css", "radar.css", "text/css; charset=utf-8"],
@@ -13,10 +18,11 @@ for (const [path, file, type] of [
   ["/icon.svg", "icon.svg", "image/svg+xml"],
   ["/integration.md", "../INTEGRATION.md", "text/markdown; charset=utf-8"],
 ]) {
-  assets[path] = [type, await readFile(new URL("./public/" + file, import.meta.url), "utf8")];
+  const content = await readFile(new URL("./public/" + file, import.meta.url), "utf8");
+  assets[path] = [type, type.startsWith("text/html") ? content.replace("<!-- workspace-rail -->", workspaceRail) : content];
 }
 assets["/shore.webp"] = ["image/webp", (await readFile(new URL("./public/shore.webp", import.meta.url))).toString("base64")];
-for (const path of ["/home.css","/home.js","/assembly.js","/shore.webp"]) {
+for (const path of ["/home.css","/home.js","/assembly.js","/shore.webp","/workspace.css","/research.js","/foam.svg","/folder.svg"]) {
   const asset = assets[path];
   asset.push('"' + createHash("sha256").update(asset[1]).digest("hex") + '"');
 }

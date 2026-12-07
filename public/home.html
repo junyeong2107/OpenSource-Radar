@@ -4,10 +4,10 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="흩어진 오픈소스 기술을 연결하고 연구 보고서에서 새로운 가능성을 찾습니다.">
 <title>OpenSource Radar</title><link rel="icon" href="/icon.svg">
-<link rel="stylesheet" href="/home.css">
+<link rel="stylesheet" href="/home.css"><link rel="stylesheet" href="/workspace.css">
 <script src="/home.js" type="module"></script>
 </head>
-<body>
+<body class="radar-home">
 <a class="skip" href="#discovery">탐색으로 바로 이동</a>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="part-code" viewBox="0 0 32 32"><path d="m10 9-7 7 7 7m12-14 7 7-7 7m-4-17-4 26"/></symbol>
@@ -20,11 +20,15 @@
   <symbol id="ops-icon" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M8 16v-3m5 3V9m5 7V6"/></symbol>
 </svg>
 <header class="intro" id="intro">
-  <div class="tide" aria-hidden="true"></div>
+  <div class="tide" aria-hidden="true"><img src="/foam.svg" width="1056" height="600" alt=""><img src="/foam.svg" width="1056" height="600" alt=""></div>
   <div class="intro-nav">
     <a class="wordmark" href="/" aria-label="OpenSource Radar 홈"><img src="/icon.svg" width="30" height="30" alt="">OpenSource <span>Radar</span></a>
     <nav aria-label="주 메뉴"><a href="#discovery">탐색</a><a href="#research">연구</a><a href="#workspace">보관함</a><a href="/dashboard">관리</a></nav>
   </div>
+  <nav class="scene-index" aria-label="장면 선택">
+    <a href="#intro" aria-label="시작" aria-current="location"></a><a href="#discovery" aria-label="탐색"></a>
+    <a href="#research" aria-label="연구"></a><a href="#workspace" aria-label="보관함"></a>
+  </nav>
   <div class="intro-inner">
     <div class="intro-copy">
       <h1 lang="en">Reassemble<br>The Project.</h1>
@@ -59,7 +63,7 @@
         <button type="button" data-view="priority" aria-pressed="false">추천·유망</button>
         <button type="button" data-view="trending" aria-pressed="false">급상승</button>
         <button type="button" data-view="underrated" aria-pressed="false">저평가</button>
-        <button type="button" data-view="watchlist" aria-pressed="false">관심 프로젝트</button>
+        <button type="button" data-owner-only data-view="watchlist" aria-pressed="false">관심 프로젝트</button>
       </div>
       <div id="discovery-results" aria-live="polite"><p class="home-state">프로젝트를 불러오는 중입니다.</p></div>
       <a id="discovery-all" class="home-link" href="/search">프로젝트 전체 보기</a>
@@ -69,18 +73,35 @@
     <div class="section-inner">
       <p class="section-label" lang="en">Research</p>
       <h2 id="research-title">기술 분석과 연결 연구</h2>
-      <div class="research-links"><a href="/technical">기술 심층 분석</a><a href="/applications">응용 연구</a><a href="/combinations">결합 연구</a><a href="/monetization">수익화 연구</a></div>
-      <div id="research-results" aria-live="polite"><p class="home-state">기술 연결을 불러오는 중입니다.</p></div>
+      <div id="research-results" class="research-shell" aria-label="기술 연구 작업 공간">
+        <nav class="research-side" aria-label="연구 메뉴">
+          <a href="#research" aria-current="location"><span aria-hidden="true">▦</span> 연결 연구</a>
+          <a href="/technical"><span aria-hidden="true">⌘</span> 심층 분석</a>
+          <a href="/applications"><span aria-hidden="true">◇</span> 기술 응용</a>
+          <a href="/combinations"><span aria-hidden="true">⌁</span> 기술 결합</a>
+          <a href="/ideas"><span aria-hidden="true">◫</span> 개발 기회</a>
+        </nav>
+        <div class="research-work">
+          <div class="research-tools">
+            <label class="sr-only" for="research-q">연구 대상 검색</label>
+            <input id="research-q" type="search" placeholder="저장소 또는 결합 연구 검색">
+            <label class="sr-only" for="research-filter">연구 분류</label>
+            <select id="research-filter"><option value="">전체 분류</option><option value="relation">결합 근거</option><option value="application">응용 기록</option><option value="plan">개발 방향</option></select>
+            <div class="research-tabs" role="tablist" aria-label="연구 뷰">
+              <button type="button" role="tab" id="board-tab" aria-controls="research-panel" aria-selected="true" data-tab="board">보드</button>
+              <button type="button" role="tab" id="flow-tab" aria-controls="research-panel" aria-selected="false" tabindex="-1" data-tab="flow">연결 흐름</button>
+              <button type="button" role="tab" id="list-tab" aria-controls="research-panel" aria-selected="false" tabindex="-1" data-tab="list">목록</button>
+            </div>
+          </div>
+          <div id="research-panel" role="tabpanel" tabindex="0" aria-labelledby="board-tab"><p class="home-state">기술 연결을 불러오는 중입니다.</p></div>
+          <button id="more-research" type="button" hidden>연구 더 불러오기</button>
+        </div>
+      </div>
     </div>
   </section>
   <section class="workspace-section section" id="workspace" aria-labelledby="workspace-title">
-    <div class="workspace-frame">
-      <nav class="workspace-rail" aria-label="연구 보관함 메뉴">
-        <a class="rail-current" href="#workspace" aria-label="연구 보관함 홈"><svg aria-hidden="true"><use href="#home-icon"/></svg></a>
-        <a href="/reports" aria-label="전체 보고서"><svg aria-hidden="true"><use href="#reports-icon"/></svg></a>
-        <a href="/ideas" aria-label="개발 아이디어"><svg aria-hidden="true"><use href="#ideas-icon"/></svg></a>
-        <a href="/operations" aria-label="자동화 운영"><svg aria-hidden="true"><use href="#ops-icon"/></svg></a>
-      </nav>
+    <div class="workspace-frame" data-workspace-current="home">
+      <!-- workspace-rail -->
       <div class="workspace-main">
         <p class="section-label" lang="en">Workspace</p>
         <h2 id="workspace-title">연구 보관함</h2>

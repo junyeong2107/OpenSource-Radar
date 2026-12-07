@@ -36,9 +36,16 @@ const sample={
   relations:[{from:"test-qa/example-one",to:"test-qa/example-two",title:"검증용 결합"}],
   runs:[{id:"qa-run",status:"success",at:past,nextAt:"2026-12-08T09:20:00+09:00",newCount:2,dataStatus:"확인"}],
 };
-async function call(DB,path,input) {
-  const req=new Request("https://radar.test"+path,input===undefined?undefined:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(input)});
-  const res=await worker.fetch(req,{DB});
+const testOwner = "owner@example.test";
+async function call(DB,path,input,email=testOwner) {
+  const headers = new Headers();
+  if (email) {
+    headers.set("oai-authenticated-user-id","test-site-identity");
+    headers.set("oai-authenticated-user-email",email);
+  }
+  if (input !== undefined) headers.set("content-type","application/json");
+  const req=new Request("https://radar.test"+path,{headers,method:input===undefined?"GET":"POST",body:input===undefined?undefined:JSON.stringify(input)});
+  const res=await worker.fetch(req,{DB,RADAR_OWNER_EMAIL:testOwner});
   return {res,data:res.headers.get("content-type")?.includes("application/json")?await res.json():await res.text()};
 }
 test("성장률은 지표별 최신 시각과 비교 기간에 가까운 관측값만 사용", async t => {
@@ -132,7 +139,7 @@ test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초�
   assert.equal(JSON.parse(status.content[0].text).projects,2);
   const again=(await rpc("tools/call",{name:"radar_write",arguments:sample})).data.result;
   assert.equal(JSON.parse(again.content[0].text).repeated,true);
-  const unauthorized=await worker.fetch(new Request("https://radar.test/api/write",{method:"POST",headers:{origin:"https://untrusted.test"}}),{DB:db});
+  const unauthorized=await worker.fetch(new Request("https://radar.test/api/write",{method:"POST",headers:{origin:"https://untrusted.test","oai-authenticated-user-id":"test-site-identity","oai-authenticated-user-email":testOwner}}),{DB:db,RADAR_OWNER_EMAIL:testOwner});
   assert.equal(unauthorized.status,403);
 });
 
@@ -276,4 +283,56 @@ test("Phase 06 홈과 운영 화면, 캐시된 원본 자산, 연구 미리보�
   assert.deepEqual(ideas.data.items.map(i=>i.id),["qa-idea"]);
   const noIdeas = await call(db,"/api/ideas?q="+encodeURIComponent("없는 내용"));
   assert.deepEqual(noIdeas.data.items,[]);
+});
+
+test("공개 열람과 소유자 관리 권한을 서버에서 분리", async t => {
+  const db = binding(":memory:");
+  t.after(() => db.close());
+  assert.equal((await call(db,"/api/write",sample)).res.status,200);
+  const initial=(await call(db,"/api/backup")).data.checksum;
+  for (const visitor of [null,"visitor@example.test"]) {
+    const home=await call(db,"/",undefined,visitor);
+    assert.equal(home.res.status,200);
+    assert.doesNotMatch(home.data,/<html lang="ko" data-radar-owner/);
+    assert.equal((await call(db,"/api/projects",undefined,visitor)).res.status,200);
+    assert.equal((await call(db,"/api/reports/qa-report",undefined,visitor)).res.status,200);
+    for (const path of ["/api/backup","/api/state","/api/runs","/api/status","/api/projects?view=watchlist","/api/reports?view=search&watch=yes","/integration.md"]) {
+      assert.equal((await call(db,path,undefined,visitor)).res.status,403,path);
+    }
+    assert.equal((await call(db,"/api/write",sample,visitor)).res.status,403);
+    assert.equal((await call(db,"/api/restore",{},visitor)).res.status,403);
+    const result=await call(db,"/mcp",{id:1,jsonrpc:"2.0",method:"tools/call",params:{name:"radar_write",arguments:sample}},visitor);
+    assert.equal(result.data.result.isError,true);
+    assert.equal(JSON.parse(result.data.result.content[0].text).status,403);
+    assert.equal((await call(db,"/dashboard",undefined,visitor)).res.status,visitor ? 403 : 302);
+  }
+  assert.equal((await call(db,"/api/backup")).data.checksum,initial);
+  assert.match((await call(db,"/dashboard")).data,/<html lang="ko" data-radar-owner/);
+  assert.equal((await worker.fetch(new Request("https://radar.test/api/backup",{headers:{"oai-authenticated-user-email":testOwner}}),{DB:db,RADAR_OWNER_EMAIL:testOwner})).status,403);
+});
+
+test("연구 흐름은 기록한 방향을 반환하고 공개 보관함의 공통 틀을 유지", async t => {
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  const seeded=await call(db,"/api/write",sample);
+  assert.equal(seeded.res.status,200);
+  const projects=(await call(db,"/api/projects")).data.items;
+  const [source,target]=[...projects].sort((a,b)=>b.id.localeCompare(a.id));
+  const saved=await call(db,"/api/write",{
+    schemaVersion:1,requestId:"direction-061",
+    relations:[{from:source.repo,to:target.repo,title:"방향 보존 시험",body:"결합 근거"}],
+  });
+  assert.equal(saved.res.status,200);
+  const special=(await call(db,"/api/relations?view=research",undefined,null)).data.items.find(r=>r.title==="방향 보존 시험");
+  assert.equal(special.directionKnown,true);
+  assert.equal(special.sourceId,source.id);
+  assert.equal(special.targetId,target.id);
+  const regular=(await call(db,"/api/relations",undefined,null)).data.items.find(r=>r.title==="방향 보존 시험");
+  assert.equal(regular.sourceId,undefined);
+  for(const path of ["/","/reports","/reports/qa-report","/search","/projects/"+target.id]){
+    const response=await call(db,path,undefined,null);
+    assert.equal(response.res.status,200,path);
+    assert.match(response.data,/연구 보관함 메뉴/);
+    assert.doesNotMatch(response.data,/workspace-rail -->/);
+  }
 });
