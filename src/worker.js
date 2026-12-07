@@ -275,7 +275,18 @@ async function write(db, input) {
   fail("동시에 여러 변경이 들어왔습니다. 같은 요청 ID로 다시 시도해 주세요.",409);
 }
 const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
+function growthBaseline(metric) {
+  const observedAt = `coalesce(json_extract(p.data, '$.${metric}At'), json_extract(p.data, '$.metricsAt'))`;
+  return `(SELECT ${metric} FROM growth
+    WHERE project_id=p.id AND ${metric} IS NOT NULL
+      AND ${observedAt} BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 hours')
+                          AND strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      AND at BETWEEN strftime('%Y-%m-%dT%H:%M:%fZ',${observedAt},period.age,period.lag)
+                 AND strftime('%Y-%m-%dT%H:%M:%fZ',${observedAt},period.age)
+    ORDER BY at DESC LIMIT 1) AS ${metric}`;
+}
 async function state(db) {
+  const periods = [[1, 2], [7, 12], [30, 24]];
   const statements = [
     "SELECT data,updated_at FROM projects ORDER BY updated_at DESC,id",
     "SELECT json_remove(r.data, '$.body') AS data,(SELECT json_group_array(l.project_id) FROM report_projects l WHERE l.report_id=r.id) AS project_ids FROM reports r ORDER BY r.published_at DESC,r.id",
@@ -283,12 +294,11 @@ async function state(db) {
     "SELECT project_id,related_id,data FROM relations ORDER BY project_id,related_id",
     "SELECT data FROM runs ORDER BY at DESC,id",
     "SELECT max(at) AS updatedAt FROM writes",
-    ...[1,7,30].map(d => `SELECT p.id AS project_id,
-      (SELECT stars FROM growth WHERE project_id=p.id AND stars IS NOT NULL AND at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-${d} days') ORDER BY at DESC LIMIT 1) AS stars,
-      (SELECT forks FROM growth WHERE project_id=p.id AND forks IS NOT NULL AND at<=strftime('%Y-%m-%dT%H:%M:%fZ','now','-${d} days') ORDER BY at DESC LIMIT 1) AS forks
-      FROM projects p`),
   ];
-  const [p,r,i,l,u,t,...metrics] = await db.batch(statements.map(sql => db.prepare(sql)));
+  const baselineSql = `WITH period AS (SELECT ? AS age, ? AS lag)
+    SELECT p.id AS project_id, ${growthBaseline("stars")}, ${growthBaseline("forks")} FROM projects p CROSS JOIN period`;
+  const baselines = periods.map(([days, lag]) => db.prepare(baselineSql).bind(`-${days} days`, `-${lag} hours`));
+  const [p,r,i,l,u,t,...metrics] = await db.batch([...statements.map(sql => db.prepare(sql)), ...baselines]);
   return {
     projects:p.results.map(r => ({...rowData(r),updatedAt:r.updated_at})),
     reports:r.results.map(r => { const {body,...report}=rowData(r); return {...report,projectIds:JSON.parse(r.project_ids)}; }),
@@ -296,7 +306,7 @@ async function state(db) {
     relations:l.results.map(r => ({...rowData(r),from:r.project_id,to:r.related_id})),
     runs:u.results.map(rowData),
     updatedAt:t.results[0].updatedAt,
-    baselines:Object.fromEntries(metrics.map((s,i) => [[1,7,30][i],Object.fromEntries(s.results.map(x => [x.project_id,x]))])),
+    baselines:Object.fromEntries(metrics.map((s,i) => [periods[i][0],Object.fromEntries(s.results.map(x => [x.project_id,x]))])),
   };
 }
 async function projectDetail(db, projectId) {

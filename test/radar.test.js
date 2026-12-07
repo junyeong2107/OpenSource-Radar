@@ -41,6 +41,43 @@ async function call(DB,path,input) {
   const res=await worker.fetch(req,{DB});
   return {res,data:res.headers.get("content-type")?.includes("application/json")?await res.json():await res.text()};
 }
+test("성장률은 지표별 최신 시각과 비교 기간에 가까운 관측값만 사용", async t => {
+  const db = binding(":memory:");
+  t.after(() => db.close());
+  const now = Date.now();
+  const hourAgo = hours => new Date(now - hours * 3600_000).toISOString();
+  const repo = "test-qa/growth-window";
+  const observe = async (requestId, hours, metrics) => {
+    const { res, data } = await call(db, "/api/write", {
+      schemaVersion: 1, requestId, projects: [{repo, observedAt: hourAgo(hours), ...metrics}],
+    });
+    assert.ok(res.ok, JSON.stringify(data));
+  };
+
+  await observe("qa-growth-current", 0, {stars: 20});
+  await observe("qa-growth-current-forks", 1, {forks: 7});
+  await observe("qa-growth-close-stars", 25, {stars: 15});
+  await observe("qa-growth-too-new-forks", 24.5, {forks: 5});
+  await observe("qa-growth-close-forks", 26, {forks: 4});
+  await observe("qa-growth-too-old-stars", 195, {stars: 9});
+  await observe("qa-growth-close-week-forks", 177, {forks: 2});
+  await observe("qa-growth-close-month", 736, {stars: 3, forks: 1});
+  const stale = "test-qa/stale-growth";
+  for (const [i, hours] of [3, 28].entries()) {
+    const saved = await call(db, "/api/write", {
+      schemaVersion: 1, requestId: `qa-stale-${i}`, projects: [{repo:stale, observedAt:hourAgo(hours), stars:8-i}],
+    });
+    assert.ok(saved.res.ok, JSON.stringify(saved.data));
+  }
+
+  const { data } = await call(db, "/api/state");
+  const id = data.projects.find(p => p.repo === repo).id;
+  const staleId = data.projects.find(p => p.repo === stale).id;
+  assert.deepEqual(data.baselines[1][id], {project_id:id, stars:15, forks:4});
+  assert.deepEqual(data.baselines[7][id], {project_id:id, stars:null, forks:2});
+  assert.deepEqual(data.baselines[30][id], {project_id:id, stars:3, forks:1});
+  assert.equal(data.baselines[1][staleId].stars, null);
+});
 test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초기 복구와 MCP",async t=>{
   const dir=mkdtempSync(join(tmpdir(),"radar-test-"));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
