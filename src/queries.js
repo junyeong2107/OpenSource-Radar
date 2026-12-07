@@ -63,6 +63,7 @@ function projectConditions(params,{includeText=true, includeReportDates=true}={}
   }
   localDateConditions(f,params,"public",json("firstPublicAt"));
   localDateConditions(f,params,"found",json("discoveredAt"));
+  if (params.get("priority")==="1") f.add(`${json("priority")}=1`);
   const watch=params.get("watch");
   if (watch) f.add("coalesce(json_extract(p.data,'$.watched'),0)=?",watch==="yes"?1:0);
   if (includeReportDates && (params.get("reportFrom") || params.get("reportTo"))) {
@@ -106,9 +107,9 @@ function growthCte(filter, now, period) {
   )`;
   return {params,query};
 }
-function previewProject(row, full=false) {
+function previewProject(row, full=false, fields=projectPreview) {
   const p=rowData(row);
-  const item=full?p:Object.fromEntries(projectPreview.filter(key=>own(p,key)).map(key=>[key,key==="summary"?p[key]?.slice(0,105):p[key]]));
+  const item=full?p:Object.fromEntries(fields.filter(key=>own(p,key)).map(key=>[key,key==="summary"?p[key]?.slice(0,105):p[key]]));
   item.updatedAt=row.updated_at;
   if (own(row,"velocity")) {
     item.velocity=row.velocity;
@@ -146,7 +147,8 @@ async function projectsPage(db, params) {
   const candidates=g?"FROM deltas p WHERE starDelta IS NOT NULL OR forkDelta IS NOT NULL OR velocity IS NOT NULL":
     `FROM projects p ${f.where()}`;
   const full=params.get("full")==="1";
-  const fields=full||ranking?"result.*":`result.updated_at,json_object(${projectPreview.map(key=>`'${key}',${key==="summary"?"substr("+json(key,"result")+",1,105)":json(key,"result")}`).join(",")}) AS data`;
+  const previewFields=params.get("priority")==="1" ? [...projectPreview,"scoreReason"] : projectPreview;
+  const fields=full||ranking?"result.*":`result.updated_at,json_object(${previewFields.map(key=>`'${key}',${key==="summary"?"substr("+json(key,"result")+",1,105)":json(key,"result")}`).join(",")}) AS data`;
   if (g) {
     // Reuse the growth lookup for the page and total without repeating the period probes.
     const rows=await all(db,`${g.query}, eligible AS MATERIALIZED (SELECT p.*, ${sort} AS sort_value ${candidates}),
@@ -160,7 +162,7 @@ async function projectsPage(db, params) {
       ORDER BY sort_value IS NULL,sort_value COLLATE ${field==="repo"?"NOCASE":"BINARY"} ${direction},p.updated_at DESC,p.id ASC LIMIT ? OFFSET ?) result ${order}`).bind(...f.args,page.size+1,page.offset),
     db.prepare(`SELECT count(*) AS total ${candidates}`).bind(...f.args),
   ]);
-  return {...pageRows(rows.results,page,r=>previewProject(r,full)),total:count.results[0].total};
+  return {...pageRows(rows.results,page,r=>previewProject(r,full,previewFields)),total:count.results[0].total};
 }
 function reportsFilter(params) {
   const f=conditionSet();
@@ -179,20 +181,27 @@ function reportsFilter(params) {
 }
 async function reportsPageData(db, params) {
   const page=paging(params), f=reportsFilter(params);
-  const rows=await all(db,`SELECT ${reportPreview} FROM reports r ${f.where()}
+  const workspace=params.get("view")==="workspace";
+  const projectLinks=workspace ? `,(SELECT json_group_array(json_object('id',p.id,'repo',p.repo))
+    FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id) AS links` : "";
+  const rows=await all(db,`SELECT ${reportPreview}${projectLinks} FROM reports r ${f.where()}
     ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`,...f.args,page.size+1,page.offset);
-  return pageRows(rows,page);
+  return pageRows(rows,page,workspace ? row=>({...rowData(row),linkedProjects:JSON.parse(row.links)}) : rowData);
 }
 async function ideasPageData(db, params) {
   const page=paging(params,"ideaPage"), f=conditionSet();
   for (const key of ["type","status"]) if (params.get(key)) f.add(`${json(key,"i") }=?`,params.get(key));
+  const text=params.get("q")?.trim();
+  if (text) f.add(searchIn(`${json("title","i")}||' '||${json("body","i")}`),text);
   const rows=await all(db,`SELECT i.data FROM ideas i ${f.where()} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`,...f.args,page.size+1,page.offset);
   const result=pageRows(rows,page);
   return {...result,projects:await projectNames(db,result.items.flatMap(i=>i.projectIds))};
 }
-async function projectNames(db, ids) {
+async function projectNames(db, ids, research=false) {
   if (!ids.length) return [];
-  return all(db,"SELECT id,repo FROM projects WHERE id IN (SELECT value FROM json_each(?))",JSON.stringify([...new Set(ids)]));
+  const fields=["coreTechnologies","algorithms","modules","applications","developmentPlan","verification"];
+  const extra=research ? "," + fields.map(key=>`substr(${json(key)},1,440) AS ${key}`).join(",") : "";
+  return all(db,`SELECT id,repo${extra} FROM projects p WHERE id IN (SELECT value FROM json_each(?))`,JSON.stringify([...new Set(ids)]));
 }
 function relationOptions(where="") {
   // Reuse the append-only history and include legacy pairs that have no revision rows.
@@ -212,7 +221,7 @@ async function relationsPageData(db, params) {
   const page=paging(params,"relationPage");
   const rows=await all(db,relationOptions()+" ORDER BY project_id,related_id,title LIMIT ? OFFSET ?",page.size+1,page.offset);
   const result=pageRows(rows,page,r=>({...rowData(r),from:r.project_id,to:r.related_id}));
-  return {...result,projects:await projectNames(db,result.items.flatMap(r=>[r.from,r.to]))};
+  return {...result,projects:await projectNames(db,result.items.flatMap(r=>[r.from,r.to]),params.get("view")==="research")};
 }
 async function operationsData(db, params) {
   const page=paging(params), issues=paging(params,"issuePage");

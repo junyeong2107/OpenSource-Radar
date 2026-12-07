@@ -581,8 +581,17 @@ export default {
       }
       if (req.method === "GET" || req.method === "HEAD") {
         const detail = path.match(/^\/(projects|reports)\/([a-zA-Z0-9._:%-]+)$/);
-        const asset = assets[detail || /^\/(new|trending|underrated|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/.test(path) ? "/" : path];
-        if (asset) return new Response(req.method === "HEAD" ? null : asset[1],{headers:{...headers,"content-type":asset[0]}});
+        const asset = assets[detail || /^\/(new|trending|underrated|dashboard|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/.test(path) ? "/workspace-shell.html" : path];
+        if (asset) {
+          const [type,content,etag] = asset;
+          const assetHeaders = {...headers,"content-type":type};
+          if (etag) {
+            Object.assign(assetHeaders,{"cache-control":"private, no-cache",etag});
+            if (req.headers.get("if-none-match")===etag) return new Response(null,{status:304,headers:assetHeaders});
+          }
+          const body = req.method === "HEAD" ? null : type === "image/webp" ? Uint8Array.from(atob(content), c=>c.charCodeAt(0)) : content;
+          return new Response(body,{headers:assetHeaders});
+        }
         if (path === "/api/status") return respond(await summary(env.DB));
         const queries = {
           "/api/dashboard": dashboardData, "/api/projects": projectsPage, "/api/reports": reportsPageData,

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="흩어진 오픈소스 기술을 연결하고 연구 보고서에서 새로운 가능성을 찾습니다.">
+<title>OpenSource Radar</title><link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/home.css">
+<script src="/home.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#discovery">탐색으로 바로 이동</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="part-code" viewBox="0 0 32 32"><path d="m10 9-7 7 7 7m12-14 7 7-7 7m-4-17-4 26"/></symbol>
+  <symbol id="part-metrics" viewBox="0 0 32 32"><path d="M4 27h25M8 22v-6m7 6V11m7 11V5"/></symbol>
+  <symbol id="part-data" viewBox="0 0 32 32"><ellipse cx="16" cy="7" rx="11" ry="4"/><path d="M5 7v17c0 5.3 22 5.3 22 0V7M5 13c0 5.3 22 5.3 22 0M5 18c0 5.3 22 5.3 22 0"/></symbol>
+  <symbol id="part-idea" viewBox="0 0 32 32"><path d="M6 24 17 5l10 19H6Zm4 4h13"/></symbol>
+  <symbol id="home-icon" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"/></symbol>
+  <symbol id="reports-icon" viewBox="0 0 24 24"><path d="M3 5h7l2 2h9v13H3Z"/></symbol>
+  <symbol id="ideas-icon" viewBox="0 0 24 24"><path d="M9 20h6m-6-3h6v-3a6 6 0 1 0-6 0Z"/></symbol>
+  <symbol id="ops-icon" viewBox="0 0 24 24"><path d="M4 20V4m0 16h16M8 16v-3m5 3V9m5 7V6"/></symbol>
+</svg>
+<header class="intro" id="intro">
+  <div class="tide" aria-hidden="true"></div>
+  <div class="intro-nav">
+    <a class="wordmark" href="/" aria-label="OpenSource Radar 홈"><img src="/icon.svg" width="30" height="30" alt="">OpenSource <span>Radar</span></a>
+    <nav aria-label="주 메뉴"><a href="#discovery">탐색</a><a href="#research">연구</a><a href="#workspace">보관함</a><a href="/dashboard">관리</a></nav>
+  </div>
+  <div class="intro-inner">
+    <div class="intro-copy">
+      <h1 lang="en">Reassemble<br>The Project.</h1>
+      <p>흩어진 기술을 연결하고,<br>새로운 가능성을 발견합니다.</p>
+      <a class="intro-cta" href="#discovery">탐색 시작하기 <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="assembly" aria-label="해안의 데이터 조각">
+      <button type="button" class="fragment code" data-piece="code" aria-label="소스 코드 조각"><svg aria-hidden="true"><use href="#part-code"/></svg></button>
+      <button type="button" class="fragment metrics" data-piece="metrics" aria-label="기술 분석 조각"><svg aria-hidden="true"><use href="#part-metrics"/></svg></button>
+      <button type="button" class="fragment data" data-piece="data" aria-label="저장소 조각"><svg aria-hidden="true"><use href="#part-data"/></svg></button>
+      <button type="button" class="fragment idea" data-piece="idea" aria-label="개발 아이디어 조각"><svg aria-hidden="true"><use href="#part-idea"/></svg></button>
+      <div class="assembly-status" hidden>
+        <p class="assembly-progress" role="status"></p>
+        <button class="assembly-fit" type="button">선택한 조각 결합</button>
+      </div>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="discovery section" id="discovery" aria-labelledby="discovery-title">
+    <div class="section-inner">
+      <p class="section-label" lang="en">Discovery</p>
+      <h2 id="discovery-title">오픈소스 기술 탐색</h2>
+      <form class="home-search discovery-search" action="/search" role="search" aria-label="기술 검색">
+        <label class="sr-only" for="discovery-q">저장소, 기술 분야, 보고서 검색</label>
+        <input id="discovery-q" name="q" type="search" placeholder="저장소, 기술 분야, 보고서 검색">
+        <button type="submit">검색</button>
+      </form>
+      <div class="discovery-controls" role="group" aria-label="탐색 분류">
+        <button type="button" data-view="latest" aria-pressed="true">최근 업데이트</button>
+        <button type="button" data-view="new" aria-pressed="false">신규</button>
+        <button type="button" data-view="priority" aria-pressed="false">추천·유망</button>
+        <button type="button" data-view="trending" aria-pressed="false">급상승</button>
+        <button type="button" data-view="underrated" aria-pressed="false">저평가</button>
+        <button type="button" data-view="watchlist" aria-pressed="false">관심 프로젝트</button>
+      </div>
+      <div id="discovery-results" aria-live="polite"><p class="home-state">프로젝트를 불러오는 중입니다.</p></div>
+      <a id="discovery-all" class="home-link" href="/search">프로젝트 전체 보기</a>
+    </div>
+  </section>
+  <section class="research section" id="research" aria-labelledby="research-title">
+    <div class="section-inner">
+      <p class="section-label" lang="en">Research</p>
+      <h2 id="research-title">기술 분석과 연결 연구</h2>
+      <div class="research-links"><a href="/technical">기술 심층 분석</a><a href="/applications">응용 연구</a><a href="/combinations">결합 연구</a><a href="/monetization">수익화 연구</a></div>
+      <div id="research-results" aria-live="polite"><p class="home-state">기술 연결을 불러오는 중입니다.</p></div>
+    </div>
+  </section>
+  <section class="workspace-section section" id="workspace" aria-labelledby="workspace-title">
+    <div class="workspace-frame">
+      <nav class="workspace-rail" aria-label="연구 보관함 메뉴">
+        <a class="rail-current" href="#workspace" aria-label="연구 보관함 홈"><svg aria-hidden="true"><use href="#home-icon"/></svg></a>
+        <a href="/reports" aria-label="전체 보고서"><svg aria-hidden="true"><use href="#reports-icon"/></svg></a>
+        <a href="/ideas" aria-label="개발 아이디어"><svg aria-hidden="true"><use href="#ideas-icon"/></svg></a>
+        <a href="/operations" aria-label="자동화 운영"><svg aria-hidden="true"><use href="#ops-icon"/></svg></a>
+      </nav>
+      <div class="workspace-main">
+        <p class="section-label" lang="en">Workspace</p>
+        <h2 id="workspace-title">연구 보관함</h2>
+        <div class="workspace-heading"><h3>최근 연구 보고서</h3><a href="/reports">보고서 전체 보기</a></div>
+        <div id="report-folders" class="folder-strip" aria-live="polite"><p class="home-state">보고서를 불러오는 중입니다.</p></div>
+        <div class="workspace-heading"><h3>연구 결과 요약</h3></div>
+        <div id="outcome-cards" class="outcome-grid" aria-live="polite"></div>
+        <form class="home-search workspace-search" action="/search" role="search" aria-label="연구 보관함 검색">
+          <label class="sr-only" for="workspace-q">프로젝트, 보고서, 연구 아이디어 검색</label>
+          <input id="workspace-q" name="q" type="search" placeholder="프로젝트, 보고서, 연구 아이디어 검색">
+          <button type="submit">검색</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import {exportRecords} from "/export.js";
 
 const pages = [
-  ["현황",[["/","통합 대시보드","grid"],["/new","신규 오픈소스","add"],["/trending","인기 급상승 오픈소스","trend"],["/underrated","저평가 오픈소스","diamond"]]],
+  ["현황",[["/dashboard","통합 대시보드","grid"],["/new","신규 오픈소스","add"],["/trending","인기 급상승 오픈소스","trend"],["/underrated","저평가 오픈소스","diamond"]]],
   ["분석 연구",[["/technical","기술 심층 분석","code"],["/applications","오픈소스 응용 연구","branch"],["/combinations","오픈소스 결합 연구","link"],["/monetization","수익화 연구","coin"]]],
   ["보관 및 운영",[["/ideas","개발 아이디어 보관함","box"],["/watchlist","관심 프로젝트","star"],["/reports","보고서 보관함","paper"],["/operations","자동화 운영 현황","clock"]]],
 ];
@@ -256,7 +256,7 @@ async function route({refresh=false}={}) {
       detail=await api("/api/"+match[1]+"/"+match[2]+toQuery(params));
       next={projects:detail.projects??[]};
       render=()=>match[1]==="projects"?projectView(detail):reportView(detail);
-    } else if(path==="/") {
+    } else if(path==="/dashboard") {
       next=await api("/api/dashboard?days="+days);
       render=dashboard;
     } else if(path==="/ideas") {
@@ -277,7 +277,7 @@ async function route({refresh=false}={}) {
       if(ideaViews[path]) ideaParams.set("type",ideaViews[path]);
       const [list,ideas,relations,reports]=await Promise.all([
         api("/api/projects"+toQuery(projectParams(path))),
-        ideaViews[path]?api("/api/ideas"+toQuery(ideaParams)):null,
+        (ideaViews[path]||(path==="/search"&&params.get("q")?.trim()))?api("/api/ideas"+toQuery(ideaParams)):null,
         path==="/combinations"?api("/api/relations"+toQuery(params)):null,
         path==="/search"?api("/api/reports"+toQuery(reportParams)):null,
       ]);
@@ -290,7 +290,7 @@ async function route({refresh=false}={}) {
     activeDetail=detail;
     $("#content").innerHTML=render();
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
-    if(path==="/"||path==="/trending") {
+    if(path==="/dashboard"||path==="/trending") {
       const items=next.increasingProjects??next.list?.items??[];
       const expirations=items.flatMap(p=>["stars","forks"].map(key=>Date.parse(p.growth?.[key]?.expiresAt))).filter(t=>t>=Date.now());
       const delay=Math.max(50,Math.min(60000,...expirations.map(t=>t-Date.now()+1)));
@@ -552,6 +552,7 @@ document.addEventListener("click",async e=>{
   }
   const a=e.target.closest("a[href]");
   if(!a||a.target||a.download||a.hasAttribute("download")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!a.getAttribute("href").startsWith("/"))return;
+  if(a.pathname === "/")return;
   e.preventDefault();
   if(dialog.open)dialog.close();
   go(a.pathname+a.search);

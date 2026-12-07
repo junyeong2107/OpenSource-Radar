@@ -1,7 +1,12 @@
+import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 const assets = {};
 for (const [path, file, type] of [
-  ["/", "index.html", "text/html; charset=utf-8"],
+  ["/", "home.html", "text/html; charset=utf-8"],
+  ["/workspace-shell.html", "index.html", "text/html; charset=utf-8"],
+  ["/home.css", "home.css", "text/css; charset=utf-8"],
+  ["/home.js", "home.js", "text/javascript; charset=utf-8"],
+  ["/assembly.js", "assembly.js", "text/javascript; charset=utf-8"],
   ["/radar.css", "radar.css", "text/css; charset=utf-8"],
   ["/radar.js", "radar.js", "text/javascript; charset=utf-8"],
   ["/export.js", "export.js", "text/javascript; charset=utf-8"],
@@ -9,6 +14,11 @@ for (const [path, file, type] of [
   ["/integration.md", "../INTEGRATION.md", "text/markdown; charset=utf-8"],
 ]) {
   assets[path] = [type, await readFile(new URL("./public/" + file, import.meta.url), "utf8")];
+}
+assets["/shore.webp"] = ["image/webp", (await readFile(new URL("./public/shore.webp", import.meta.url))).toString("base64")];
+for (const path of ["/home.css","/home.js","/assembly.js","/shore.webp"]) {
+  const asset = assets[path];
+  asset.push('"' + createHash("sha256").update(asset[1]).digest("hex") + '"');
 }
 const source = await readFile(new URL("./src/worker.js", import.meta.url), "utf8");
 const queries = await readFile(new URL("./src/queries.js", import.meta.url), "utf8");

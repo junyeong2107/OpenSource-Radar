@@ -230,3 +230,50 @@ test("평가·보고서 판본·아이디어 키·결합 방식과 실행 출처
   assert.equal(stored.publication,"no_update");
   assert.equal(stored.newCount,0);
 });
+
+test("Phase 06 홈과 운영 화면, 캐시된 원본 자산, 연구 미리보기와 검색 계약", async t => {
+  const db = binding(":memory:");
+  t.after(() => db.close());
+  const home = await call(db,"/");
+  assert.match(home.data,/id="discovery"/);
+  assert.match(home.data,/id="research"/);
+  assert.match(home.data,/id="workspace"/);
+  assert.match(home.data,/class="assembly-status" hidden/);
+  assert.doesNotMatch(home.data,/src="\/radar.js"/);
+  for (const path of ["/dashboard","/reports/qa-report","/operations","/search"]) {
+    const shell = await call(db,path);
+    assert.match(shell.data,/src="\/radar.js"/);
+  }
+  const image = await worker.fetch(new Request("https://radar.test/shore.webp"),{DB:db});
+  assert.equal(image.headers.get("content-type"),"image/webp");
+  assert.equal(new TextDecoder().decode(new Uint8Array(await image.arrayBuffer()).slice(8,12)),"WEBP");
+  const cached = await worker.fetch(new Request("https://radar.test/shore.webp",{
+    headers:{"if-none-match":image.headers.get("etag")},
+  }),{DB:db});
+  assert.equal(cached.status,304);
+
+  const seeded = await call(db,"/api/write",{
+    ...sample,projects:sample.projects.map((p,i)=>i===0?{
+      ...p,priority:true,scoreReason:"검증한 평가 근거",modules:"공용 모듈",
+    }:p),reports:sample.reports.map(r=>({...r,summary:"저장한 연구 결론"})),
+  });
+  assert.ok(seeded.res.ok,JSON.stringify(seeded.data));
+  const priority = await call(db,"/api/projects?priority=1&limit=5");
+  assert.equal(priority.data.total,1);
+  assert.equal(priority.data.items[0].scoreReason,"검증한 평가 근거");
+  const regular = await call(db,"/api/projects");
+  assert.equal(regular.data.items.find(p=>p.repo==="test-qa/example-one").scoreReason,undefined);
+  const reports = await call(db,"/api/reports?view=workspace&limit=6");
+  assert.equal(reports.data.items[0].summary,"저장한 연구 결론");
+  assert.equal(reports.data.items[0].body,undefined);
+  assert.equal(reports.data.items[0].linkedProjects[0].repo,"test-qa/example-one");
+  const oldReports = await call(db,"/api/reports");
+  assert.equal(oldReports.data.items[0].linkedProjects,undefined);
+  const relations = await call(db,"/api/relations?view=research&limit=3");
+  assert.equal(relations.data.items[0].title,"검증용 결합");
+  assert.equal(relations.data.projects.find(p=>p.repo==="test-qa/example-one").modules,"공용 모듈");
+  const ideas = await call(db,"/api/ideas?q="+encodeURIComponent("검증용"));
+  assert.deepEqual(ideas.data.items.map(i=>i.id),["qa-idea"]);
+  const noIdeas = await call(db,"/api/ideas?q="+encodeURIComponent("없는 내용"));
+  assert.deepEqual(noIdeas.data.items,[]);
+});
