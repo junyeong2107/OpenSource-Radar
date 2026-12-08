@@ -3,6 +3,9 @@
   --steel:#96a5ac; --silver:#c4c2cd; --sand:#e0dcd3;
   --front-text:#f2f0f5; --front-muted:#b6bdcb; --front-focus:#b9b0e8;
   --rail-width:188px;
+  --workspace-rail-width:clamp(212px,16.5vw,276px);
+  --workspace-gutter:clamp(24px,2.55vw,43px);
+  --workspace-toolbar-height:76px;
 }
 [hidden] { display:none!important; }
 .radar-front {
@@ -27,7 +30,7 @@
 .front-top nav a { display:grid;align-items:center;min-height:40px;font-size:13px;font-weight:600; }
 .front-top nav a:hover { color:#d9cffd; }
 .front-brand { font-size:14px;font-weight:750;white-space:nowrap; }
-.front-brand span { color:#d2c6fa;font-size:20px;margin-right:5px; }
+.front-brand img { display:inline-block;vertical-align:middle;margin-right:4px; }
 .front-app { min-height:100svh; display:grid; grid-template-columns:var(--rail-width) minmax(0,1fr); background:var(--surface); color:var(--front-text); }
 .front-content { min-width:0; }
 .front-toolbar {
@@ -66,6 +69,9 @@
 }
 .rail-break { margin:9px 9px 3px;color:#a7a7bc;font-size:11px;font-weight:650; }
 .rail-foot { margin-top:auto; }
+.rail-management { margin-top:auto; }
+.radar-front[data-scene="discovery"] .rail-brand img { width:20px;height:16px; }
+html:not([data-radar-owner]) .radar-front [data-owner-only] {display:none;}
 .archive-heading,.archive-label { display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap; }
 .archive-heading { margin-bottom:28px; }
 .archive-heading h2 { font-size:clamp(24px,3.3vw,38px);letter-spacing:-.055em;line-height:1.15; }
@@ -139,7 +145,7 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
 @media(max-width:700px) {
   .front-top {gap:6px;min-height:55px;padding:6px 12px;}
   .front-brand {font-size:11px;}
-  .front-brand span {font-size:15px;margin-right:0;}
+  .front-brand img {width:18px;height:14px;margin-right:0;}
   .front-top nav {gap:8px;}
   .front-top nav a {font-size:11px;min-height:44px;}
   .front-app,html[data-radar-workspace] .phase64-shell .layout {display:block;}
@@ -149,6 +155,7 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
   .front-app>.workspace-rail a,.phase64-shell .layout>.workspace-rail a {min-height:44px;padding:6px 8px;}
   .phase64-shell .layout>.workspace-rail .rail-brand,.front-app>.workspace-rail .rail-brand,.rail-break {display:none;}
   .rail-foot {margin:0;}
+  .rail-management {margin:0;display:flex;}
   .front-toolbar {padding:8px 12px;gap:8px;}
   .front-location {display:none;}
   .front-toolbar form {width:100%;}

@@ -1,24 +1,27 @@
 <!doctype html>
-<html lang="ko" data-theme="auto">
+<html lang="ko" data-theme="auto" data-radar-workspace>
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="GitHub 오픈소스 분석과 보고서 보관함">
 <title>OpenSource Radar</title><link rel="icon" href="/icon.svg">
-<link rel="stylesheet" href="/radar.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/phase64.css"><script src="/radar.js" type="module"></script>
+<link rel="stylesheet" href="/radar.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/phase64.css"><link rel="stylesheet" href="/phase64-pages.css"><script src="/radar.js" type="module"></script>
 </head>
 <body class="phase64-shell">
 <a class="skip" href="#content">본문으로 이동</a>
 <div class="layout">
-  <aside id="sidebar" class="sidebar">
-    <a class="brand" href="/"><img src="/icon.svg" width="36" height="36" alt=""><span>OpenSource Radar<small>오픈소스 분석 보관함</small></span></a>
-    <nav id="navigation" aria-label="주 메뉴"></nav>
-    <div class="sidebar-foot"><span class="lock-dot"></span> <span data-owner-only>관리자</span><span data-visitor-only>공개 열람</span></div>
-  </aside>
   <!-- workspace-rail -->
   <div class="workspace">
     <header class="topbar">
-      <button type="button" id="menu" class="quiet icon-button" aria-label="메뉴" aria-expanded="false" aria-controls="sidebar">☰</button>
-      <form id="quick-search" class="quick-search" role="search"><label class="sr-only" for="quick">통합 검색</label><input id="quick" name="q" placeholder="저장소, 기술 분야, 보고서 검색"><button class="quiet" type="submit">검색</button></form>
+      <form id="quick-search" class="quick-search" action="/search" role="search">
+        <label class="sr-only" for="quick">통합 검색</label>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+        <input id="quick" name="q" type="search" placeholder="프로젝트, 보고서, 아이디어, 기술 키워드 검색" aria-keyshortcuts="Control+K Meta+K">
+        <button class="quiet" type="submit">검색</button>
+      </form>
+      <details class="section-menu">
+        <summary>탐색·연구 메뉴</summary>
+        <nav id="navigation" aria-label="세부 탐색 및 연구"></nav>
+      </details>
       <button type="button" id="theme" class="quiet" aria-label="화면 테마 선택">화면 테마</button>
       <button type="button" class="primary" data-owner-only data-action="create">등록</button>
     </header>

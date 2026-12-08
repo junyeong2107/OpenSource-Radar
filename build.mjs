@@ -16,6 +16,9 @@ for (const [path, file, type] of [
   ["/radar.js", "radar.js", "text/javascript; charset=utf-8"],
   ["/export.js", "export.js", "text/javascript; charset=utf-8"],
   ["/phase64.css", "phase64.css", "text/css; charset=utf-8"],
+  ["/phase64-archive.css", "phase64-archive.css", "text/css; charset=utf-8"],
+  ["/phase64-archive.js", "phase64-archive.js", "text/javascript; charset=utf-8"],
+  ["/phase64-pages.css", "phase64-pages.css", "text/css; charset=utf-8"],
   ["/phase64-home.js", "phase64-home.js", "text/javascript; charset=utf-8"],
   ["/phase64-scenes.js", "phase64-scenes.js", "text/javascript; charset=utf-8"],
   ["/phase64-scenes.css", "phase64-scenes.css", "text/css; charset=utf-8"],
@@ -32,7 +35,7 @@ for (const [path, file, type] of [
 }
 assets["/shore.webp"] = ["image/webp", (await readFile(new URL("./public/shore.webp", import.meta.url))).toString("base64")];
 for (const path of Object.keys(assets).filter(path=>path.startsWith("/phase64")||
-  ["/home.css","/home.js","/assembly.js","/shore.webp","/workspace.css","/research.js","/foam.svg","/folder.svg"].includes(path))) {
+  ["/home.css","/home.js","/assembly.js","/shore.webp","/workspace.css","/research.js","/foam.svg","/folder.svg","/icon.svg"].includes(path))) {
   const asset = assets[path];
   asset.push('"' + createHash("sha256").update(asset[1]).digest("hex") + '"');
 }

@@ -140,6 +140,7 @@ export function mountDiscovery(root) {
 
 const groups = {relation:"결합 근거", application:"응용 기록", plan:"개발 방향"};
 const modes = {board:"보드", flow:"연결 흐름", list:"목록"};
+const defaultResearchMode = "flow";
 const stages = {
   coreTechnologies:"핵심 기술", algorithms:"알고리즘", modules:"재사용 모듈",
   applications:"기술 응용", developmentPlan:"개발 방향", verification:"검증 기록",
@@ -148,33 +149,50 @@ const stages = {
 function workflowPaths(canvas) {
   const svg = canvas.querySelector("svg");
   const nodes = Object.fromEntries([...canvas.querySelectorAll("[data-lab-node]")].map(node => [node.dataset.labNode, node]));
-  const paths = [["first", "study"], ["study", "second"], ["study", "evidence"]];
+  const paths = [["first", "study"], ["study", "second"], ["study", "evidence"]].map(([start, end], index) => ({
+    start, end, lines:[...svg.querySelectorAll(`[data-lab-wire="${index}"] path`)],
+  }));
+  let pending = 0;
   function draw() {
+    pending = 0;
     const bounds = svg.getBoundingClientRect();
-    if (!bounds.width || !bounds.height) return;
+    if (!bounds.width || !bounds.height) {
+      canvas.removeAttribute("data-lab-drawn");
+      return;
+    }
     svg.setAttribute("viewBox", `0 0 ${bounds.width} ${bounds.height}`);
+    const stacked = getComputedStyle(canvas).getPropertyValue("--lab-flow-layout").trim() === "stacked";
     const boxes = Object.fromEntries(Object.entries(nodes).map(([key, node]) => [key, node.getBoundingClientRect()]));
-    for (const [index, [start, end]] of paths.entries()) {
+    for (const {start, end, lines} of paths) {
       const a = boxes[start], b = boxes[end];
-      const studyOutput = start === "study" ? (end === "evidence" ? .72 : .32) : .5;
-      const x1 = a.right - bounds.left;
-      const y1 = a.top + a.height * studyOutput - bounds.top;
-      const x2 = b.left - bounds.left;
-      const y2 = b.top + b.height / 2 - bounds.top;
-      const dx = (x2 - x1) * 0.52;
-      for (const line of svg.querySelectorAll(`[data-lab-wire="${index}"] path`)) {
-        line.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+      const output = start === "study" ? (end === "evidence" ? .72 : .32) : .5;
+      const x1 = (stacked ? a.left + a.width * output : a.right) - bounds.left;
+      const y1 = (stacked ? a.bottom : a.top + a.height * output) - bounds.top;
+      const x2 = (stacked ? b.left + b.width / 2 : b.left) - bounds.left;
+      const y2 = (stacked ? b.top : b.top + b.height / 2) - bounds.top;
+      const dx = stacked ? 0 : (x2 - x1) * .52;
+      const dy = stacked ? (y2 - y1) * .52 : 0;
+      const path = `M ${x1} ${y1} C ${x1 + dx} ${y1 + dy}, ${x2 - dx} ${y2 - dy}, ${x2} ${y2}`;
+      for (const line of lines) {
+        line.setAttribute("d", path);
       }
     }
+    canvas.setAttribute("data-lab-drawn", "");
   }
-  draw();
-  if ("ResizeObserver" in window) {
-    const observer = new ResizeObserver(draw);
-    for (const node of [canvas, ...Object.values(nodes)]) observer.observe(node);
-    return () => observer.disconnect();
+  function schedule() {
+    if (!pending) pending = requestAnimationFrame(draw);
   }
-  window.addEventListener("resize", draw);
-  return () => window.removeEventListener("resize", draw);
+  const observer = new ResizeObserver(schedule);
+  const scene = canvas.closest(".front-view");
+  for (const node of [canvas, ...Object.values(nodes)]) observer.observe(node);
+  const sceneObserver = new MutationObserver(schedule);
+  if (scene) sceneObserver.observe(scene, {attributes:true, attributeFilter:["hidden"]});
+  schedule();
+  return () => {
+    sceneObserver.disconnect();
+    observer.disconnect();
+    cancelAnimationFrame(pending);
+  };
 }
 
 export function mountResearch(root) {
@@ -188,11 +206,11 @@ export function mountResearch(root) {
         <div class="lab-search"><span class="lab-search-icon" aria-hidden="true"></span><input type="search" aria-label="연구 검색어" placeholder="저장소 또는 결합 연구 검색" autocomplete="off"></div>
         <select aria-label="연구 분류"><option value="">전체 분류</option>${Object.entries(groups).map(([key, label]) => `<option value="${key}">${label}</option>`).join("")}</select>
         <div class="lab-segment lab-mode" role="tablist" aria-label="연구 뷰">
-          ${Object.entries(modes).map(([key, label], index) => `<button type="button" role="tab" id="lab-tab-${key}" data-lab-mode="${key}" aria-controls="lab-research-panel" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}"><span aria-hidden="true" class="lab-mode-icon lab-icon-${key}"></span>${label}</button>`).join("")}
+          ${Object.entries(modes).map(([key, label]) => `<button type="button" role="tab" id="lab-tab-${key}" data-lab-mode="${key}" aria-controls="lab-research-panel" aria-selected="${key === defaultResearchMode}" tabindex="${key === defaultResearchMode ? 0 : -1}"><span aria-hidden="true" class="lab-mode-icon lab-icon-${key}"></span>${label}</button>`).join("")}
         </div>
       </div>
       <div class="lab-status-line"><p class="lab-status" role="status"></p></div>
-      <div class="lab-research-content" id="lab-research-panel" role="tabpanel" aria-labelledby="lab-tab-board" tabindex="0"></div>
+      <div class="lab-research-content" id="lab-research-panel" role="tabpanel" aria-labelledby="lab-tab-${defaultResearchMode}" tabindex="0"></div>
       <footer class="lab-footer" hidden><button type="button" data-lab-more>연구 더 불러오기</button></footer>
     </div>`;
 
@@ -205,7 +223,7 @@ export function mountResearch(root) {
   const more = root.querySelector("[data-lab-more]");
   const tabs = [...root.querySelectorAll("[data-lab-mode]")];
   let page = 0, pending = false, failed = false, hasNext = false;
-  let mode = "board", preferred, visibleRecord, activeStage = "relation", stopWires;
+  let mode = defaultResearchMode, preferred, visibleRecord, activeStage = "relation", stopWires;
 
   function endpoints(item) {
     return (item.directionKnown ? [item.sourceId, item.targetId] : [item.from, item.to]).map(id => projects.get(id) ?? {id});
@@ -265,13 +283,15 @@ export function mountResearch(root) {
     const choices = evidence(item);
     const current = choices.find(step => step.key === activeStage) ?? choices[0];
     const node = panel.querySelector('[data-lab-node="evidence"]');
-    node.innerHTML = `<small>선택한 근거</small><h4>${escape(current.label)}</h4>
-      <p>${escape(current.value || "상세 기록이 없습니다.")}</p>${current.project ? projectLink(current.project, "저장소 상세 보기 ↗") : ""}`;
-    for (const button of panel.querySelectorAll("[data-lab-stage]")) button.setAttribute("aria-pressed", String(button.dataset.labStage === activeStage));
+    const heading = `<small class="lab-node-label"><i aria-hidden="true"></i>선택한 연구 근거</small>`;
+    node.innerHTML = `${heading}<div class="lab-evidence-detail"><h4>${escape(current.label)}</h4>
+      <p>${escape(current.value || "상세 기록이 없습니다.")}</p>${current.project ? projectLink(current.project, "저장소 상세 보기 ↗") : ""}</div>`;
+    for (const button of panel.querySelectorAll("[data-lab-stage]")) button.setAttribute("aria-pressed", String(button.dataset.labStage === current.key));
     const activeNodes = current.index == null ? ["first", "second"] : [current.index === 0 ? "first" : "second"];
     for (const element of panel.querySelectorAll("[data-lab-node], [data-lab-wire]")) {
       const wire = element.dataset.labWire;
-      const active = wire == null ? activeNodes.includes(element.dataset.labNode) : wire === "2" || activeNodes.includes(wire === "0" ? "first" : "second");
+      const active = wire == null ? ["study", "evidence", ...activeNodes].includes(element.dataset.labNode)
+        : wire === "2" || activeNodes.includes(wire === "0" ? "first" : "second");
       element.toggleAttribute("data-lab-active", active);
     }
   }
@@ -279,17 +299,24 @@ export function mountResearch(root) {
   function flow(item, items) {
     const repositories = endpoints(item);
     const choices = evidence(item);
-    const labels = item.directionKnown ? ["원본 저장소", "관련 저장소"] : ["저장소 A", "저장소 B"];
-    const node = (project, index) => `<article class="lab-node lab-repo-node" data-lab-node="${index === 0 ? "first" : "second"}"><small>${labels[index]}</small>
-      <h4>${projectLink(project)}</h4></article>`;
+    const labels = item.directionKnown ? ["입력 저장소", "관련 저장소"] : ["저장소 A", "저장소 B"];
+    const node = (project, index) => {
+      const count = choices.filter(step => step.index === index).length;
+      return `<article class="lab-node lab-repo-node" data-lab-node="${index === 0 ? "first" : "second"}">
+        <small class="lab-node-label"><i aria-hidden="true"></i>${labels[index]}</small>
+        <h4>${projectLink(project)}</h4><p class="lab-node-count">${count ? `분석 근거 ${number.format(count)}개` : "등록된 기술 분석 없음"}</p></article>`;
+    };
     return `<div class="lab-flow-controls"><label>연구 대상 <select data-lab-target>${items.map(record => `<option value="${records.indexOf(record)}" ${item === record ? "selected" : ""}>${escape(record.title)}</option>`).join("")}</select></label>
       <span class="lab-direction"><i aria-hidden="true"></i>${item.directionKnown ? "방향 기록됨" : "방향 미기록"}</span></div>
       <div class="lab-canvas" ${item.directionKnown ? "data-lab-directed" : ""}>
         <svg class="lab-wires" aria-hidden="true" focusable="false" preserveAspectRatio="none"><defs><marker id="lab-wire-arrow" markerWidth="9" markerHeight="9" orient="auto" refX="9" refY="4.5"><path d="M1 1 7 4.5 1 8" fill="none" stroke="currentColor"/></marker></defs>
-          ${[0,1,2].map(index => `<g data-lab-wire="${index}"><path class="lab-wire-base" ${item.directionKnown && index < 2 ? 'marker-end="url(#lab-wire-arrow)"' : ""}/><path class="lab-wire-pulse" pathLength="100"/></g>`).join("")}</svg>
+          ${[0,1,2].map(index => {
+            const directed = item.directionKnown && index < 2;
+            return `<g data-lab-wire="${index}" ${directed ? "data-lab-wire-directed" : ""}><path class="lab-wire-base" ${directed ? 'marker-end="url(#lab-wire-arrow)"' : ""}/><path class="lab-wire-pulse" pathLength="100"/>${directed ? "" : '<path class="lab-wire-pulse lab-wire-return" pathLength="100"/>'}</g>`;
+          }).join("")}</svg>
         ${node(repositories[0], 0)}
-        <article class="lab-node lab-study" data-lab-node="study"><small>저장된 기술 분석</small><h4>${escape(item.title)}</h4>
-          <div class="lab-steps" role="group" aria-label="분석 단계">${choices.map(step => `<button type="button" data-lab-stage="${step.key}" aria-pressed="false">${step.index != null ? `<span>${escape(labels[step.index])}</span>` : ""}${escape(step.label)}</button>`).join("")}</div></article>
+        <article class="lab-node lab-study" data-lab-node="study"><span class="lab-study-port" aria-hidden="true"></span><small class="lab-node-label"><i aria-hidden="true"></i>저장된 기술 분석</small><h4>${escape(item.title)}</h4>
+          <div class="lab-steps" role="group" aria-label="분석 단계">${choices.map((step, index) => `<button type="button" data-lab-stage="${step.key}" aria-pressed="false"><span class="lab-step-index" aria-hidden="true">${String(index + 1).padStart(2,"0")}</span><span class="lab-step-name">${escape(step.label)}${step.index != null ? `<small>${labels[step.index]}</small>` : ""}</span></button>`).join("")}</div></article>
         <div class="lab-output">
           ${node(repositories[1], 1)}
           <article class="lab-node lab-evidence" data-lab-node="evidence" aria-live="polite" aria-atomic="true"></article>

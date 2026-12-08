@@ -158,15 +158,47 @@ function projectList(path) {
     ${panel("프로젝트 "+decimal(data.list.total)+"개",table(data.list.items,ranking)+pagination(data.list),periods)}${relations}${ideas}${searchReports}</div>`;
 }
 function ideaList(items) {
-  return listRows(items,i=>`<div class="wrap"><strong>${esc(i.title)}</strong> ${pill(ideaLabels[i.type])} ${pill(statusLabels[i.status])}
-  <p class="prose">${esc(i.body)}</p><div>${i.projectIds.map(k=>linkRepo(project(k))).join(" · ")}</div></div>
-  <div class="actions">${btn("수정","edit-idea",`data-id="${esc(i.id)}"`)}${btn("이력","idea-history",`data-id="${esc(i.id)}"`)}</div>`);
+  return items.length ? `<div class="idea-list">${items.map(idea=>ideaCard(idea,true)).join("")}</div>` : empty();
 }
+
+function ideaCard(idea,showStatus=false) {
+  const key=`data-id="${esc(idea.id)}"`;
+  const projects=idea.projectIds.map(id=>project(id)).filter(Boolean);
+  return `<article class="idea-card">
+    <div class="idea-card-tags">${pill(ideaLabels[idea.type]??idea.type)}${showStatus?pill(statusLabels[idea.status]??idea.status):""}</div>
+    <h3>${esc(idea.title)}</h3>
+    <p class="prose">${esc(idea.body)}</p>
+    ${projects.length?`<footer>${projects.map(linkRepo).join(" <span aria-hidden=\"true\">·</span> ")}</footer>`:""}
+    ${isOwner?`<div class="actions">${btn("수정","edit-idea",key)}${btn("이력","idea-history",key)}</div>`:""}
+  </article>`;
+}
+
+function ideaBoard(items,state) {
+  const entries=Object.entries(statusLabels).filter(([key])=>!state||key===state);
+  return `<div class="idea-board" role="region" aria-label="검토 상태별 칸반 보드" tabindex="0" ${state?"data-filtered":""}>
+    ${entries.map(([key,label])=>{
+      const list=items.filter(idea=>idea.status===key);
+      return `<section class="idea-lane" aria-label="${esc(label)}">
+        <h3><i data-state="${key}" aria-hidden="true"></i>${esc(label)}<span>${fmt.format(list.length)}</span></h3>
+        <div>${list.length ? list.map(idea=>ideaCard(idea)).join("") : empty("이 페이지에 해당하는 아이디어가 없습니다.")}</div>
+      </section>`;
+    }).join("")}
+  </div>`;
+}
+
 function ideasPage() {
   const q=query(), state=q.get("status")??"";
-  const list=data.ideas.items;
+  const view=q.get("layout")==="list"?"list":"board";
+  const search=`<form class="idea-search" data-form="idea-filter">
+    ${field("q","아이디어 검색",q.get("q")??"","search")}
+    ${select("type","연구 분류",{"":"전체",...ideaLabels},q.get("type")??"")}
+    <div class="actions"><button class="primary">검색</button>${btn("초기화","idea-clear")}</div>
+  </form>`;
+  const status=buttons([["","전체"],...Object.entries(statusLabels)],state,"idea-status");
+  const toggle=buttons([["board","칸반 보드"],["list","목록"]],view,"idea-layout");
+  const body=view==="board"?ideaBoard(data.ideas.items,state):ideaList(data.ideas.items);
   return header("개발 아이디어 보관함","아이디어별 검토 상태와 관련 프로젝트를 관리합니다.",btn("아이디어 등록","new-idea"))+
-    panel("아이디어",ideaList(list)+pagination(data.ideas,"ideaPage"),buttons([["","전체"],...Object.entries(statusLabels)],state,"idea-status"));
+    panel("아이디어",search+`<div class="idea-status">${status}</div>`+body+pagination(data.ideas,"ideaPage"),toggle);
 }
 function reportsPage() {
   const q=query(), type=q.get("type")??"";
@@ -260,11 +292,11 @@ async function route({refresh=false}={}) {
   if(!refresh) activeDetail=undefined;
   nav();
   const path=location.pathname, match=path.match(/^\/(projects|reports)\/([^/]+)$/);
-  const managed = path==="/dashboard" || path==="/operations";
-  document.documentElement.toggleAttribute("data-radar-workspace",!managed);
-  const workspacePage=path.startsWith("/reports")?"reports":path.slice(1);
-  for (const link of document.querySelectorAll("[data-workspace-page]")) {
-    if (link.dataset.workspacePage===workspacePage) link.setAttribute("aria-current","page");
+  const workspacePage=match?.[1]==="reports"?"reports":path.slice(1);
+  const section=match?.[1]==="projects"||["/new","/trending","/underrated"].includes(path) ? "discovery" :
+    path==="/technical"||Object.hasOwn(ideaViews,path) ? "research" : null;
+  for (const link of document.querySelectorAll(".workspace-rail a")) {
+    if (link.dataset.workspacePage===workspacePage || (section && link.dataset.section===section)) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
   }
   const params=query();
@@ -280,7 +312,10 @@ async function route({refresh=false}={}) {
       next=await api("/api/dashboard?days="+days);
       render=dashboard;
     } else if(path==="/ideas") {
-      next={ideas:await api("/api/ideas"+toQuery(params))};
+      const ideaParams=new URLSearchParams(params);
+      ideaParams.delete("layout");
+      ideaParams.delete("create");
+      next={ideas:await api("/api/ideas"+toQuery(ideaParams))};
       render=ideasPage;
     } else if(path==="/reports") {
       const reportViewParams=new URLSearchParams(params);
@@ -312,6 +347,11 @@ async function route({refresh=false}={}) {
     activeDetail=detail;
     $("#content").innerHTML=render();
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
+    if(path==="/ideas" && params.get("create")==="idea") {
+      params.delete("create");
+      history.replaceState(null,"",path+toQuery(params));
+      if(isOwner)editIdea();
+    }
     if(path==="/dashboard"||path==="/trending") {
       const items=next.increasingProjects??next.list?.items??[];
       const expirations=items.flatMap(p=>["stars","forks"].map(key=>Date.parse(p.growth?.[key]?.expiresAt))).filter(t=>t>=Date.now());
@@ -325,7 +365,7 @@ async function route({refresh=false}={}) {
 }
 function go(url,{scroll=true}={}) {
   history.pushState(null,"",url);
-  $("#sidebar").classList.remove("open"); $("#menu").setAttribute("aria-expanded","false");
+  $(".section-menu").open=false;
   if(scroll) { window.scrollTo(0,0); $("#content").focus({preventScroll:true}); }
   route();
 }
@@ -432,6 +472,9 @@ document.addEventListener("submit",async e=>{
   if(target.id==="quick-search") {
     const q=new URLSearchParams(); if(get("q"))q.set("q",get("q"));
     go("/search"+toQuery(q)); return;
+  }
+  if(kind==="idea-filter") {
+    alter({q:get("q"),type:get("type")}); return;
   }
   if(kind==="filters"||kind==="report-filter") {
     const q=new URLSearchParams();
@@ -556,6 +599,8 @@ const actions={
   "clear-filters":()=>go(location.pathname,{scroll:false}), days:b=>alter({days:b.dataset.value}),
   "chart-days":b=>{days=Number(b.dataset.value);route();},
   "idea-status":b=>alter({status:b.dataset.value}), "report-type":b=>alter({type:b.dataset.value}),
+  "idea-layout":b=>alter({layout:b.dataset.value==="list"?"list":""},{reset:false}),
+  "idea-clear":()=>alter({q:"",type:"",status:""}),
   sort:b=>{const q=query(), key=b.dataset.value;alter({sort:key,dir:q.get("sort")===key&&q.get("dir")==="asc"?"desc":"asc"});},
   compare,
   restore:()=>popup("초기 저장소 복구",form("restore",`<p class="wide">데이터가 없는 초기 저장소에서 백업의 프로젝트·보고서·이력을 복구합니다.</p><label class="field wide">백업 JSON 파일<input name="backup" required type="file" accept=".json,application/json"></label>`)),
@@ -588,18 +633,31 @@ document.addEventListener("change",e=>{
   $("#compare-count").textContent="비교 "+selected.size+"개";
 });
 window.addEventListener("popstate",route);
-$("#menu").addEventListener("click",()=>{
-  const open=$("#sidebar").classList.toggle("open");$("#menu").setAttribute("aria-expanded",String(open));
+document.addEventListener("keydown",e=>{
+  if(e.defaultPrevented||dialog.open)return;
+  const menu=$(".section-menu");
+  if(e.key==="Escape"&&menu.open) {
+    menu.open=false;
+    menu.querySelector("summary").focus();
+  }
+  if(e.key.toLowerCase()==="k"&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey) {
+    e.preventDefault();
+    menu.open=false;
+    $("#quick").focus();
+  }
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("#sidebar").classList.remove("open");$("#menu").setAttribute("aria-expanded","false");}});
+const themePreference=matchMedia("(prefers-color-scheme: dark)");
 function useTheme(theme) {
   const labels={auto:"시스템",light:"라이트",dark:"다크"};
   document.documentElement.dataset.theme=theme;
+  document.documentElement.dataset.workspacePalette=theme==="auto" ? (themePreference.matches?"dark":"light") : theme;
   $("#theme").textContent=labels[theme];
   $("#theme").setAttribute("aria-label","현재 "+labels[theme]+" 테마. 눌러서 테마 변경");
 }
 const themes=["auto","light","dark"];
-useTheme(themes.includes(localStorage.getItem("radar-theme"))?localStorage.getItem("radar-theme"):"auto");
+const savedTheme=localStorage.getItem("radar-theme");
+useTheme(themes.includes(savedTheme)?savedTheme:"dark");
+themePreference.addEventListener("change",()=>{if(document.documentElement.dataset.theme==="auto")useTheme("auto");});
 $("#theme").addEventListener("click",()=>{
   const current=document.documentElement.dataset.theme;
   const next=themes[(themes.indexOf(current)+1)%themes.length];

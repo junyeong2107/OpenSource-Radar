@@ -1,7 +1,7 @@
 name: Check OpenSource Radar
 on:
   push:
-    branches: [main]
+    branches: [main, phase-06.4-frontend-rebuild]
   pull_request:
 permissions:
   contents: read

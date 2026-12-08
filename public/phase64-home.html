@@ -10,12 +10,13 @@
   <link rel="stylesheet" href="/phase64-intro.css">
   <link rel="stylesheet" href="/phase64-lab.css">
   <link rel="stylesheet" href="/phase64-scenes.css">
+  <link rel="stylesheet" href="/phase64-archive.css">
   <script src="/phase64-home.js" type="module"></script>
 </head>
 <body class="radar-front" data-scene="intro">
   <a href="#discovery" class="front-skip">기술 탐색으로 이동</a>
   <header class="front-top">
-    <a class="front-brand" href="#intro"><span aria-hidden="true">◉</span> OpenSource Radar</a>
+    <a class="front-brand" href="#intro"><img src="/icon.svg" width="24" height="18" alt=""> OpenSource Radar</a>
     <nav aria-label="주 메뉴">
       <a href="#discovery">기술 탐색</a>
       <a href="#research">연결 연구</a>
@@ -29,6 +30,7 @@
       <div class="front-toolbar">
         <span class="front-location"><span aria-hidden="true">◎</span><span id="front-current">기술 탐색</span></span>
         <form action="/search" role="search" aria-label="통합 검색">
+          <svg class="front-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input type="search" name="q" aria-label="프로젝트, 보고서, 아이디어 검색" placeholder="프로젝트, 보고서, 아이디어 검색">
           <button type="submit">검색</button>
         </form>
