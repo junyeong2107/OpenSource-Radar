@@ -8,6 +8,47 @@ const projects = new Map([[first.id,first],[second.id,second]]);
 const directed = {from:"a",to:"b",sourceId:"b",targetId:"a",directionKnown:true,title:"검색 연구",body:"등록한 비교 제안"};
 const undocumented = {from:"a",to:"b",directionKnown:false,title:"기록 없는 방향"};
 
+test("publishes the first relation page before endpoint previews resolve", async () => {
+  const later = {from:"b",to:"c",title:"Later relation"};
+  const third = {id:"c",repo:"test-qa/later"};
+  let publish;
+  const firstSnapshot = new Promise(resolve => { publish = resolve; });
+  let release;
+  const enrichment = new Promise(resolve => { release = resolve; });
+  let settle;
+  const nextRequest = new Promise(resolve => { settle = resolve; });
+  const fetcher = async path => {
+    const url = new URL(path,"https://radar.test");
+    if (url.pathname === "/api/projects") {
+      settle();
+      await enrichment;
+      return Response.json({items:url.searchParams.has("id","c") ? [{...third,category:"searchable category"}] : [first,second]});
+    }
+    const initial = url.searchParams.get("relationPage") === "1";
+    return Response.json({
+      page:initial?1:2, hasNext:initial, items:[initial?directed:later],
+      projects:initial?[first,second]:[second,third],
+    });
+  };
+  performance.clearMarks("radar-research-first-page");
+  performance.clearMarks("radar-research-catalog");
+  const catalog = loadResearch({fetcher,onPage:publish});
+  try {
+    const firstResult = await Promise.race([firstSnapshot,nextRequest]);
+    assert.deepEqual(firstResult?.relations,[directed]);
+    assert.equal(firstResult.complete,false);
+    assert.equal(performance.getEntriesByName("radar-research-first-page").length,1);
+    assert.equal(performance.getEntriesByName("radar-research-catalog").length,0);
+  } finally {
+    release();
+    await catalog;
+  }
+  const result = await catalog;
+  assert.deepEqual(result.relations,[directed,later]);
+  assert.equal(matchesRelation(later,result.projects,{query:"searchable category"}),true);
+  assert.equal(performance.getEntriesByName("radar-research-catalog").length,1);
+});
+
 test("연구 다이어그램은 유형별 위치와 근거를 구분하고 저장 방향만 표시한다", () => {
   assert.deepEqual(relationEndpoints(directed),["b","a"]);
   assert.deepEqual(relationEndpoints({...directed,targetId:"other"}),["a","b"]);
@@ -44,8 +85,10 @@ test("전체 연구 목록의 다음 페이지를 수집하고 연결된 보고�
   const result = await loadResearch({fetcher});
   assert.equal(result.complete,true);
   assert.equal(result.relations.length,2);
+  performance.clearMarks("radar-research-details");
   const details = await loadResearchDetails(directed,{fetcher});
   assert.deepEqual(details.reports.map(report=>report.id),["linked"]);
   assert.deepEqual(details.ideas.map(idea=>idea.id),["yes"]);
   assert.deepEqual(details.warnings,[]);
+  assert.equal(performance.getEntriesByName("radar-research-details").length,1);
 });

@@ -10,8 +10,15 @@ const constraintFields = {difficulty:"난이도 기록", security:"보안 기록
 const applicationFields = {applications:"응용 분야", crossDomain:"교차 분야 적용", algorithmReuse:"알고리즘 재사용", featureExpansion:"기능 확장", optimization:"최적화", serviceImprovement:"서비스 개선", productRedesign:"제품 재설계", koreanMarket:"국내 적용 검토"};
 
 const text = value => typeof value === "string" ? value.trim() : "";
+const normalize = value => text(value).normalize("NFKC").toLowerCase();
 const lines = values => values.filter(Boolean).join("\n\n");
 const route = (type,id) => `/${type}/${encodeURIComponent(id)}`;
+const projectKinds = {
+  common: ([a,b]) => Object.keys(comparisonFields).some(field => text(a[field]) && normalize(a[field]) === normalize(b[field])),
+  application: projects => projects.some(project => Object.keys(applicationFields).some(field => text(project[field]))),
+  plan: projects => projects.some(project => text(project.developmentPlan)),
+};
+const hasEvidence = projects => projects.some(project => text(project.verification));
 
 export function relationKey(relation) {
   return JSON.stringify([relation.from, relation.to, relation.title]);
@@ -35,7 +42,7 @@ function comparison(projects) {
   for (const [field,label] of Object.entries(comparisonFields)) {
     const left = text(a[field]), right = text(b[field]);
     if (!left || !right) continue;
-    if (left.normalize("NFKC").toLowerCase() === right.normalize("NFKC").toLowerCase()) common.push(`${label} · ${left}`);
+    if (normalize(left) === normalize(right)) common.push(`${label} · ${left}`);
     else different.push(`${label}\n${a.repo} · ${left}\n${b.repo} · ${right}`);
   }
   return {common,different};
@@ -51,20 +58,22 @@ function projectFields(projects, fields) {
 export function relationMetadata(relation, projects) {
   const repositories = relationEndpoints(relation).map(id => projects.get(id) ?? {id, repo:id});
   const kinds = ["relation"];
-  if (comparison(repositories).common.length) kinds.push("common");
-  if (projectFields(repositories, applicationFields)) kinds.push("application");
-  if (repositories.some(project => text(project.developmentPlan))) kinds.push("plan");
-  const evidence = repositories.some(project => text(project.verification)) ? "recorded" : "unknown";
+  for (const [kind,matches] of Object.entries(projectKinds)) if (matches(repositories)) kinds.push(kind);
+  const evidence = hasEvidence(repositories) ? "recorded" : "unknown";
   return {repositories, kinds, evidence, categories:[...new Set(repositories.map(project => text(project.category)).filter(Boolean))]};
 }
 
 export function matchesRelation(relation, projects, {query="",category="",kind="",evidence=""}={}) {
-  const entry = relationMetadata(relation, projects);
-  if ((category && !entry.categories.includes(category)) || (kind && !entry.kinds.includes(kind)) || (evidence && entry.evidence !== evidence)) return false;
-  const term = text(query).normalize("NFKC").toLowerCase();
+  const term = normalize(query);
+  if (!term && !category && (!kind || kind==="relation") && !evidence) return true;
+  const repositories = relationEndpoints(relation).map(id => projects.get(id) ?? {id, repo:id});
+  if (category && !repositories.some(project => text(project.category)===category)) return false;
+  if (kind && kind!=="relation" && (!Object.hasOwn(projectKinds,kind) || !projectKinds[kind](repositories))) return false;
+  if (evidence && evidence!==(hasEvidence(repositories)?"recorded":"unknown")) return false;
   if (!term) return true;
-  const fields = [relation.title,relation.body,...entry.repositories.flatMap(project => Object.values(project))];
-  return fields.some(value => text(value).normalize("NFKC").toLowerCase().includes(term));
+  const contains = value => normalize(value).includes(term);
+  return contains(relation.title) || contains(relation.body) ||
+    repositories.some(project => Object.values(project).some(contains));
 }
 
 async function json(fetcher, path, signal) {
@@ -86,10 +95,18 @@ export async function loadResearch({signal,onPage,fetcher=fetch}={}) {
   const byKey = new Map(), projects = new Map();
   const described = new Set();
   const snapshot = complete => ({relations:[...byKey.values()], projects, complete});
-  const merge = project => projects.set(project.id, {...projects.get(project.id), ...project});
+  const merge = project => {
+    const previous = projects.get(project.id);
+    if (!previous) projects.set(project.id,project);
+    else if (Object.keys(project).some(key=>!Object.is(project[key],previous[key]))) {
+      projects.set(project.id,{...previous,...project});
+    }
+  };
   await paginate(fetcher, "/api/relations?view=research", "relationPage", signal, async result => {
+    if (result.page === 1) globalThis.performance?.mark("radar-research-first-page");
     for (const project of result.projects) merge(project);
     for (const relation of result.items) byKey.set(relationKey(relation),relation);
+    if (result.page === 1) onPage?.(snapshot(false));
     const ids = [...new Set(result.items.flatMap(relationEndpoints))].filter(id=>!described.has(id));
     const chunks = [];
     for(let start=0; start<ids.length; start+=50) chunks.push(ids.slice(start,start+50));
@@ -99,8 +116,9 @@ export async function loadResearch({signal,onPage,fetcher=fetch}={}) {
       for (const project of matching.items) merge(project);
       for (const id of chunk) described.add(id);
     }));
-    if (result.page === 1 || result.page % 5 === 0) onPage?.(snapshot(false));
+    if (result.hasNext && result.page % 5 === 0) onPage?.(snapshot(false));
   });
+  globalThis.performance?.mark("radar-research-catalog");
   return snapshot(true);
 }
 
@@ -125,6 +143,7 @@ export async function loadResearchDetails(relation, {signal,fetcher=fetch}={}) {
   signal?.throwIfAborted();
   if (results.slice(0,-1).some(result => result.status === "rejected")) warnings.push("프로젝트 상세 또는 연결 보고서 일부를 불러오지 못했습니다.");
   if (results.at(-1).status === "rejected") warnings.push("후속 아이디어 일부를 불러오지 못했습니다.");
+  globalThis.performance?.mark("radar-research-details");
   return {projects,reports:[...reports.values()],ideas:[...ideas.values()],warnings};
 }
 
@@ -147,15 +166,14 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
   const directed = hasDirection(relation);
   const recorded = text(relation.body);
   const verification = projectFields(projects,{verification:"검증 기록"});
-  const constraints = projectFields(projects,constraintFields);
-  const technologies = projectFields(projects,{coreTechnologies:"핵심 기술",algorithms:"알고리즘"});
   const plan = projectFields(projects,{developmentPlan:"개발 방향"});
-  const proposal = projectFields(projects,{combinations:"프로젝트 결합 제안"});
-  const applications = projectFields(projects,applicationFields);
-  const {common,different} = comparison(projects);
+  const constraints = type==="relationships" ? "" : projectFields(projects,constraintFields);
+  const technologies = type==="relationships" || type==="application"
+    ? "" : projectFields(projects,{coreTechnologies:"핵심 기술",algorithms:"알고리즘"});
   const refs = (supplemental.reports ?? []).map(report=>({label:report.title,href:route("reports",report.id)}));
   const ideas = (supplemental.ideas ?? []).map(idea=>({label:idea.title,href:`/ideas?q=${encodeURIComponent(idea.title)}`}));
-  const sources = projects.flatMap(sourceLinks);
+  const projectSources = projects.map(sourceLinks);
+  const sources = projectSources.flat();
   const nodes = [], edges = [];
   function add(id,title,kind,column,row,detail,options={}) {
     nodes.push({id,title,kind,column,row,detail:detail || "저장된 자료가 없습니다.",status:detail ? "recorded" : "unknown",...options});
@@ -166,7 +184,7 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
   }
   function repository(index,column,row) {
     const project = projects[index];
-    return add(`project-${index}`,project.repo,"project",column,row,lines([text(project.summary),projectFields([project],{language:"언어",category:"기술 분야",license:"라이선스"}),text(project.technicalValue)]),{href:route("projects",project.id),sourceLinks:sourceLinks(project),status:"recorded"});
+    return add(`project-${index}`,project.repo,"project",column,row,lines([text(project.summary),projectFields([project],{language:"언어",category:"기술 분야",license:"라이선스"}),text(project.technicalValue)]),{href:route("projects",project.id),sourceLinks:projectSources[index],status:"recorded"});
   }
   function followUp(column,row) {
     return add("ideas","후속 개발 아이디어","idea",column,row,lines([plan,...(supplemental.ideas ?? []).map(idea=>`${idea.title}${followUpStatuses[idea.status] ? ` · ${followUpStatuses[idea.status]}` : ""}${text(idea.body) ? `\n${text(idea.body)}` : ""}`)]),{sourceLinks:ideas,status:plan || ideas.length ? "proposed" : "unknown"});
@@ -179,6 +197,8 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
   }
 
   if (type === "relationships") {
+    const {common,different} = comparison(projects);
+    const proposal = projectFields(projects,{combinations:"프로젝트 결합 제안"});
     repository(0,0,1);
     add("common","공통 기술","technology",1,0,lines(common)||"양쪽에 동일하게 기록된 기술 항목이 없습니다.",{status:common.length?"recorded":"unknown"});
     add("relation",relation.title,"combination",1,1,recorded,{sourceLinks:sources});
@@ -194,6 +214,7 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
       connect(id,"project-1",label,"related",status);
     }
   } else if (type === "combination") {
+    const proposal = projectFields(projects,{combinations:"프로젝트 결합 제안"});
     repository(0,0,0);
     repository(1,0,2);
     add("capability","핵심 기능·구현 재료","technology",1,0,lines([technologies,projectFields(projects,fitFields)]),{sourceLinks:sources});
@@ -210,6 +231,7 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
     connect("relation","verification","검증 확인","evidence",verification?"recorded":"unknown");
     if (plan || ideas.length) connect("verification","ideas","후속 제안","proposal","proposed");
   } else if (type === "application") {
+    const applications = projectFields(projects,applicationFields);
     repository(0,0,0);
     repository(1,0,2);
     add("use","응용 분야와 활용 방식","process",1,0,applications,{status:applications?"proposed":"unknown"});
@@ -226,6 +248,7 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
     if (refs.length) connect("verification","reports","프로젝트에 연결된 보고서","related");
     if (ideas.length || plan) connect("feasibility","ideas","등록된 후속 제안","proposal","proposed");
   } else {
+    const {common,different} = comparison(projects);
     add("selection","01 연구 대상 선정","stage",0,0,relation.title,{status:"recorded"});
     repository(0,0,1);
     repository(1,0,2);

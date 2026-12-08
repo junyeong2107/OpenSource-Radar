@@ -39,10 +39,33 @@ async function show(page, name, selector) {
   await page.locator(selector).first().waitFor();
 }
 
+async function fontsReady(page) {
+  await page.evaluate(() => document.fonts.ready.then(() => document.fonts.status));
+}
+
+async function verifyKorean(context, page) {
+  await fontsReady(page);
+  const connection=await context.newCDPSession(page);
+  try {
+    await connection.send('DOM.enable');
+    await connection.send('CSS.enable');
+    const {root}=await connection.send('DOM.getDocument');
+    const korean=channel==='ci-chromium'?/Noto Sans (CJK )?KR/i:/Noto Sans|Malgun Gothic|Apple SD Gothic Neo|맑은 고딕|Gulim|Dotum|Batang/i;
+    const actual={};
+    for (const [label,selector,min] of [['heading','#lab-research-title',4],['edge','.graph-wire-label text',2]]) {
+      const {nodeId}=await connection.send('DOM.querySelector',{nodeId:root.nodeId,selector});
+      const {fonts}=await connection.send('CSS.getPlatformFontsForNode',{nodeId});
+      assert.ok(fonts.some(font=>korean.test(font.familyName)&&font.glyphCount>=min),`Korean ${label} glyphs are missing: ${JSON.stringify(fonts)}`);
+      actual[label]=fonts;
+    }
+    return actual;
+  } finally { await connection.detach(); }
+}
+
 async function measure(context, target = base, baseline = false) {
   const page = await context.newPage();
   const start = performance.now();
-  await page.goto(target + '/#research',{timeout:12000});
+  await page.goto(target + '/#research',{timeout:18000,waitUntil:'domcontentloaded'});
   await show(page, 'research', scenes[2][1]);
   const initialGraphMs = performance.now() - start;
   const session = await context.newCDPSession(page);
@@ -67,7 +90,7 @@ async function measure(context, target = base, baseline = false) {
   assert.ok(sample?.frames, 'Browser did not return frame timing samples');
   const after = await metrics();
   let interactions;
-  if (baseline) await page.screenshot({path:join(output,'desktop-research-before-0643.png')});
+  if (baseline) { await fontsReady(page); await page.screenshot({path:join(output,'desktop-research-before-0644.png')}); }
   else {
     const diagram = page.locator('[data-research-type]');
     const manipulationStart = performance.now();
@@ -78,8 +101,23 @@ async function measure(context, target = base, baseline = false) {
     const soak = await metrics();
     interactions={switchGraphMs, jsHeapAfter16SwitchesMiB:soak.JSHeapUsedSize/1048576};
   }
+  const timing=await page.evaluate(()=>{
+    const first=path=>performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname===path);
+    const round=value=>Math.round(value*10)/10;
+    const mark=name=>performance.getEntriesByName(name,'mark')[0]?.startTime??null;
+    const resource=path=>{
+      const entry=first(path);
+      return entry?Object.fromEntries(['startTime','responseStart','responseEnd','decodedBodySize'].map(key=>[key,round(entry[key])])):null;
+    };
+    const resources=performance.getEntriesByType('resource');
+    const nav=performance.getEntriesByType('navigation')[0];
+    return {ttfbMs:round(nav.responseStart), relationRequest:resource('/api/relations'), projectEnrichment:resource('/api/projects'),
+      firstPageParsedMs:mark('radar-research-first-page'), firstLayoutMs:mark('radar-research-graph-layout'),
+      catalogCompleteMs:mark('radar-research-catalog'), firstDetailsMs:mark('radar-research-details'),
+      decodedBytes:resources.reduce((sum,entry)=>sum+entry.decodedBodySize,0)};
+  });
   await page.close();
-  return {...sample, fps:sample.frames/sample.seconds, mainThreadPercent:100*(after.TaskDuration-before.TaskDuration)/sample.seconds, jsHeapMiB:after.JSHeapUsedSize/1048576, initialGraphMs, ...interactions};
+  return {...sample, fps:sample.frames/sample.seconds, mainThreadPercent:100*(after.TaskDuration-before.TaskDuration)/sample.seconds, jsHeapMiB:after.JSHeapUsedSize/1048576, initialGraphMs,timing,...interactions};
 }
 
 async function verifyGraphs(page, profile) {
@@ -102,6 +140,15 @@ async function verifyGraphs(page, profile) {
       const layer=document.querySelector('.graph-wires');
       return layer&&Number(getComputedStyle(layer).opacity)>.93;
     });
+    await fontsReady(page);
+    const fits=await page.locator('[data-graph-viewport]').evaluate(view=>{
+      const area=view.getBoundingClientRect();
+      return [...view.querySelectorAll('[data-graph-node]')].every(node=>{
+        const bounds=node.getBoundingClientRect();
+        return bounds.left>=area.left-2&&bounds.right<=area.right+2;
+      });
+    });
+    assert.equal(fits,true,`${profile} ${view} should fit horizontally`);
     await page.screenshot({path:join(output,`${profile}-graph-${view}.png`)});
   }
   await type.selectOption('relationships');
@@ -147,9 +194,9 @@ async function verifyGraphs(page, profile) {
 async function verifyLargeCatalog(context) {
   const page=await context.newPage();
   const fixture=await (await fetch(base+'/api/relations?view=research')).json();
-  const copies=Array.from({length:72},(_,index)=>({...fixture.items[index%fixture.items.length],
+  const copies=Array.from({length:220},(_,index)=>({...fixture.items[index%fixture.items.length],
     title:`합성 페이지 검수 ${String(index).padStart(3,'0')}`,
-    ...(index===71?{directionKnown:false,sourceId:null,targetId:null}:{}),
+    ...(index===219?{directionKnown:false,sourceId:null,targetId:null}:{}),
   }));
   let first=true, last=0;
   await page.route(url=>url.pathname==='/api/relations',route=>{
@@ -161,9 +208,9 @@ async function verifyLargeCatalog(context) {
   });
   await page.goto(base+'/#research');
   await page.locator('[data-research-retry]').click();
-  await page.locator('.lab-status').filter({hasText:'전체 72건'}).waitFor();
-  assert.ok(last>=2);
-  await page.locator('.research-filters input').fill('합성 페이지 검수 071');
+  await page.locator('.lab-status').filter({hasText:`전체 ${copies.length}건`}).waitFor();
+  assert.ok(last>=5);
+  await page.locator('.research-filters input').fill('합성 페이지 검수 219');
   await page.locator('.lab-status').filter({hasText:'일치 1건'}).waitFor();
   await page.locator('[data-research-type]').selectOption('relationships');
   await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
@@ -199,6 +246,122 @@ async function verifyScroll(page) {
   assert.ok(Math.abs((await workspace.evaluate(el=>el.scrollTop))-saved)<4);
 }
 
+async function verifyProgressive(context) {
+  const page=await context.newPage();
+  let release;
+  let notify;
+  const requestStarted=new Promise(resolve=>{notify=resolve;});
+  const waitForEnrichment=new Promise(resolve=>{release=resolve;});
+  await page.route(url=>url.pathname==='/api/projects' && url.searchParams.has('id'),async route=>{
+    notify();
+    await waitForEnrichment;
+    await route.continue();
+  });
+  try {
+    await page.goto(base+'/#research');
+    await show(page,'research',scenes[2][1]);
+    await page.locator('[data-graph-node]').first().waitFor();
+    await Promise.race([requestStarted, new Promise((_,reject)=>setTimeout(()=>reject(Error('Expected a held project-enrichment request')),3000).unref())]);
+    return {visibleBeforeEnrichment:true};
+  } finally { release(); await page.close(); }
+}
+
+async function repeatInteractions(context,duration) {
+  const page=await context.newPage();
+  await page.goto(base+'/#research');
+  await show(page,'research',scenes[2][1]);
+  const session=await context.newCDPSession(page);
+  await session.send('Performance.enable');
+  const heap=async()=>{
+    await session.send('HeapProfiler.collectGarbage');
+    const {metrics}=await session.send('Performance.getMetrics');
+    return metrics.find(metric=>metric.name==='JSHeapUsedSize').value/1048576;
+  };
+  const samples=[await heap()];
+  const start=performance.now();
+  let cycles=0,reentries=0,drags=0;
+  try {
+    while (performance.now()-start<duration) {
+      if (cycles && cycles%4===0) {
+        await page.locator('.scene-jump [data-scene-select=workspace]').click();
+        await show(page,'workspace',scenes[3][1]);
+        await page.locator('.scene-jump [data-scene-select=research]').click();
+        await show(page,'research',scenes[2][1]);
+        reentries++;
+      }
+      await page.locator('[data-research-type]').selectOption(['flow','relationships','combination','application'][cycles%4]);
+      const viewport=page.locator('.lab-canvas[data-lab-drawn]');
+      await viewport.waitFor();
+      const controls=page.locator('.graph-tools');
+      await controls.locator('[data-graph-command=zoom-in]').click();
+      await controls.locator('[data-graph-command=zoom-out]').click();
+      const pan=controls.locator('[data-graph-command=pan]');
+      if(await pan.getAttribute('aria-pressed')==='false')await pan.click();
+      await viewport.scrollIntoViewIfNeeded();
+      const {x,y}=await viewport.boundingBox();
+      const world=viewport.locator('.graph-world');
+      const before=await world.evaluate(el=>el.style.transform);
+      await page.mouse.move(x+9,y+16); await page.mouse.down();
+      await page.mouse.move(x+41,y+44,{steps:4}); await page.mouse.up();
+      await page.waitForFunction(initial=>document.querySelector('.graph-world').style.transform!==initial,before,{timeout:5000});
+      drags++;
+      await controls.locator('[data-graph-command=fit]').click();
+      cycles++;
+      if(cycles%8===0)samples.push(await heap());
+    }
+    samples.push(await heap());
+    assert.ok(cycles>=4&&drags>=4);
+    return {seconds:(performance.now()-start)/1000,cycles,reentries,drags,postGcMiB:samples};
+  } finally { await page.close(); }
+}
+
+async function verifyTabletBrand(context) {
+  const page=await context.newPage();
+  try {
+    await page.setViewportSize({width:768,height:900});
+    for (const target of ['/#discovery','/#research','/#workspace','/reports']) {
+      await page.goto(base+target);
+      const brand=page.locator('.workspace-rail .rail-brand');
+      await brand.waitFor();
+      const ok=await brand.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
+      assert.ok(ok,`Tablet brand clipped on ${target}`);
+    }
+    return true;
+  } finally {await page.close();}
+}
+
+function comparisonReport(data) {
+  const previous=data.baseline0644;
+  const current=data.performance;
+  const columns=[['첫 그래프 표시', 'initialGraphMs','ms'],['프레임 간격 p95','p95Ms','ms'],['메인 스레드 사용률','mainThreadPercent','%'],['JS 힙','jsHeapMiB','MiB']];
+  const format=(row,key)=>row?.[key]?.toFixed(2)??'—';
+  const values=columns.map(([label,key,unit])=>`| ${label} (${unit}) | ${format(previous,key)} | ${format(current,key)} |`).join('\n');
+  const diagnostics=[['첫 관계 응답 완료',current.timing.relationRequest?.responseEnd],['첫 관계 데이터 파싱',current.timing.firstPageParsedMs],['첫 그래프 배치',current.timing.firstLayoutMs],['프로젝트 보강 응답 완료',current.timing.projectEnrichment?.responseEnd],['상세 정보 완료',current.timing.firstDetailsMs]]
+    .map(([label,value])=>`- ${label} ${value==null?'기록 없음':`${value.toFixed(1)} ms`}`).join('\n');
+  const soak=data.soak;
+  const soakText=soak?`${soak.seconds.toFixed(1)}초 동안 ${soak.cycles}회 조작, ${soak.reentries}회 재진입, ${soak.drags}회 드래그. 강제 GC 후 JS 힙 ${soak.postGcMiB.map(value=>value.toFixed(2)).join(' / ')} MiB.`:'장시간 반복 측정은 이 실행에서 제외했다.';
+  return `# Phase 06.4.5 다이어그램 성능 비교
+
+커밋 ${data.commit} · 검수 주소 ${data.target}. Chrome 또는 CI Chromium의 1440 × 900 뷰포트에서 같은 연결 연구 장면을 약 2초 측정했다.
+${new URL(data.target).hostname==='127.0.0.1'?'CI는 새 버전을 로컬 SQLite 서버, 이전 버전을 공개 Preview에서 측정한다. 첫 그래프 시간에는 다른 네트워크 조건이 포함된다.':'두 버전은 같은 컴퓨터의 Chrome에서 공개 Preview로 측정했다. 첫 그래프 시간에는 네트워크 지연이 포함된다.'}
+${previous?.error?`이전 버전 측정 오류 ${previous.error}`:''}
+
+| 지표 | 06.4.4 | 06.4.5 |
+|---|---:|---:|
+${values}
+
+## 06.4.5 시작 시점
+
+${diagnostics}
+
+## 반복 검증
+
+${soakText}
+
+공개 화면의 기존 합성 관계를 사용했다. 별도 220관계 테스트는 브라우저에서만 응답을 확장했다. 관찰한 기간의 GC 후 힙을 기록했으며, 물리적 트랙패드나 모바일 기기는 측정 대상에 포함되지 않았다.
+`;
+}
+
 try {
   await assertPublic();
   for (const [profile, options] of [['desktop',{viewport:{width:1440,height:900}}],['mobile',devices['Pixel 7']]]) {
@@ -208,9 +371,12 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     try {
       await page.goto(base);
+      let koreanFonts;
       for (const [name, ready] of scenes) {
         if (name!=='intro') await page.locator(name==='discovery'?'.phase64-actions a':`.workspace-rail [data-section="${name}"]`).click();
         await show(page, name, ready);
+        await fontsReady(page);
+        if (name==='research') koreanFonts=await verifyKorean(context,page);
         await page.screenshot({path:join(output,`${profile}-${name}.png`)});
         if (name==='research') await verifyGraphs(page,profile);
       }
@@ -218,7 +384,7 @@ try {
       await page.goBack();
       await show(page, 'research', scenes[2][1]);
       assert.deepEqual(errors,[]);
-      results.profiles[profile] = {screens:4, connectedDiagram:true, backNavigation:true};
+      results.profiles[profile] = {screens:4, connectedDiagram:true, backNavigation:true,koreanFonts};
     } finally {
       const video = page.video();
       await context.close();
@@ -227,18 +393,26 @@ try {
     }
   }
   const performanceContext = await browser.newContext({viewport:{width:1440,height:900}});
-  try { results.performance = await measure(performanceContext); results.catalog=await verifyLargeCatalog(performanceContext); }
+  try {
+    results.performance = await measure(performanceContext);
+    results.tabletBrand=await verifyTabletBrand(performanceContext);
+    results.catalog=await verifyLargeCatalog(performanceContext);
+    results.progressive=await verifyProgressive(performanceContext);
+    const duration=Number(process.env.RADAR_REVIEW_SOAK_MS??0);
+    if(duration>0)results.soak=await repeatInteractions(performanceContext,duration);
+  }
   finally { await performanceContext.close(); }
   const baselineUrl=process.env.RADAR_REVIEW_BASELINE;
   if (baselineUrl) {
     const context=await browser.newContext({viewport:{width:1440,height:900}});
     try {
       const response=await fetch(baselineUrl,{signal:AbortSignal.timeout(6000)});
-      assert.equal(response.headers.get('x-radar-review-commit'),'3f59376e25d2f75af41af90fb895281bc9fdd856');
-      results.baseline0643={target:baselineUrl, ...await measure(context,new URL(baselineUrl).origin,true)};
-    } catch (error) { results.baseline0643={target:baselineUrl,error:error.message}; }
+      assert.equal(response.headers.get('x-radar-review-commit'),'85b05e8ce8a1b2cf6e6d657b5f1f31b75a23d305');
+      results.baseline0644={target:baselineUrl, ...await measure(context,new URL(baselineUrl).origin,true)};
+    } catch (error) { results.baseline0644={target:baselineUrl,error:error.message}; }
     finally { await context.close(); }
   }
+  await writeFile(join(output,'performance-comparison.md'),comparisonReport(results));
   results.passed = true;
 } finally {
   await browser.close();

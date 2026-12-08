@@ -15,11 +15,11 @@ const controls = [
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const distance = (x,y) => Math.hypot(x,y);
 const clamp = (value,min,max) => Math.min(max, Math.max(min,value));
-const size = {node:178, height:77, columnGap:88, rowGap:42, margin:26};
+const size = {minNode:136, maxNode:206, height:90, columnGap:86, rowGap:64, margin:33};
 const hasDirection = edge => edge.directed === true && edge.kind !== "proposal" && edge.status !== "proposed";
 let graphs = 0;
 
-function arrange(nodes, stacked, viewportWidth) {
+function arrange(nodes, viewportWidth) {
   const ordered = [...nodes].sort((a,b) => (a.column ?? 0)-(b.column ?? 0) || (a.row ?? 0)-(b.row ?? 0));
   const groups = new Map();
   for (const node of ordered) {
@@ -28,26 +28,30 @@ function arrange(nodes, stacked, viewportWidth) {
     groups.get(column).push(node);
   }
   const positions = new Map();
-  if (stacked) {
-    const width = Math.max(245, Math.floor(viewportWidth));
-    const margin = 42;
-    ordered.forEach((node,index) => positions.set(node.id, {
-      x:margin, y:18+index*(size.height+50), w:width-margin*2, h:size.height,
-    }));
-    return {stacked, positions, width, height:Math.max(222, ordered.length*(size.height+50)-16)};
-  }
-  const rows = Math.max(1, ...[...groups.values()].map(group => group.length));
   const columns = Math.max(1, groups.size);
-  const width = size.margin*2+columns*size.node+(columns-1)*size.columnGap;
-  const height = Math.max(325, size.margin*2+rows*size.height+(rows-1)*size.rowGap+28);
+  const fixedWidth = size.margin*2+(columns-1)*size.columnGap;
+  const nodeWidth = Math.min(size.maxNode, Math.floor((viewportWidth-fixedWidth)/columns));
+  if (nodeWidth < size.minNode) {
+    const width = Math.min(viewportWidth, 440);
+    const margin = 30;
+    let y = 20;
+    ordered.forEach((node,index) => {
+      positions.set(node.id, {x:margin, y, w:width-margin*2, h:size.height, index});
+      y += size.height+size.rowGap;
+      if (index < ordered.length-1 && node.column !== ordered[index+1].column) y += 18;
+    });
+    return {stacked:true, positions, width, height:Math.max(222, y-size.rowGap+20)};
+  }
+  const rows = Math.max(1, ...ordered.map(node => (node.row ?? 0)+1));
+  const width = fixedWidth+columns*nodeWidth;
+  const height = Math.max(350, size.margin*2+rows*size.height+(rows-1)*size.rowGap);
   [...groups.values()].forEach((group,col) => {
-    const columnHeight = group.length*size.height+(group.length-1)*size.rowGap;
     group.forEach((node,row) => positions.set(node.id,{
-      x:size.margin+col*(size.node+size.columnGap), y:(height-columnHeight)/2+row*(size.height+size.rowGap),
-      w:size.node, h:size.height,
+      x:size.margin+col*(nodeWidth+size.columnGap), y:size.margin+(node.row ?? row)*(size.height+size.rowGap),
+      w:nodeWidth, h:size.height,
     }));
   });
-  return {stacked, positions, width, height};
+  return {stacked:false, positions, width, height};
 }
 
 function route(layout, from, to, index, parallel) {
@@ -60,28 +64,36 @@ function route(layout, from, to, index, parallel) {
     const x = a.x+a.w/2+shift;
     const start = ascending ? a.y : a.y+a.h;
     const end = ascending ? b.y+b.h : b.y;
-    if (Math.abs(a.y-b.y) < size.height+53) {
+    if (Math.abs(a.index-b.index)===1) {
       const mid = (start+end)/2;
       return {path:`M ${x} ${start} V ${end}`,label:[x+shift,mid]};
     }
     const goRight = lane === 1;
     const side = goRight ? a.x+a.w : a.x;
-    const corridor = goRight ? layout.width-10 : 10;
+    const corridor = goRight ? layout.width-10-lane*4 : 10+lane*4;
     const y1 = a.y+a.h*.5+shift, y2 = b.y+b.h*.5+shift;
-    return {path:`M ${side} ${y1} H ${corridor} V ${y2} H ${side}`,label:[corridor,(y1+y2)/2], rotate:true};
+    const labelX = corridor+(goRight?-43:43);
+    const nextGap = ascending ? a.y-size.rowGap/2 : a.y+a.h+size.rowGap/2;
+    const lastGap = ascending ? b.y+b.h+size.rowGap/2 : b.y-size.rowGap/2;
+    return {path:`M ${side} ${y1} H ${corridor} V ${y2} H ${side}`,
+      label:[labelX,nextGap], alternatives:[[labelX,lastGap],[labelX,nextGap-22],[labelX,nextGap+22]], labelLeader:corridor};
   }
   const forward = a.x < b.x;
   const x1 = forward ? a.x+a.w : a.x, x2 = forward ? b.x : b.x+b.w;
   const y1 = a.y+a.h/2+shift, y2 = b.y+b.h/2+shift;
-  if (Math.abs(a.x-b.x) <= size.node+size.columnGap && a.x !== b.x) {
+  if (Math.abs(a.x-b.x) <= a.w+size.columnGap && a.x !== b.x) {
     const offset = (x2-x1)*.55+shift/2;
-    return {path:`M ${x1} ${y1} C ${x1+offset} ${y1}, ${x2-offset} ${y2}, ${x2} ${y2}`,label:[(x1+x2)/2,(y1+y2)/2]};
+    const label=[(x1+x2)/2,(y1+y2)/2];
+    return {path:`M ${x1} ${y1} C ${x1+offset} ${y1}, ${x2-offset} ${y2}, ${x2} ${y2}`,label,
+      alternatives:[[label[0],label[1]-24],[label[0],label[1]+24]]};
   }
   if (a.x === b.x) {
-    const corridor = a.x+a.w+18+lane*13;
-    return {path:`M ${a.x+a.w} ${y1} H ${corridor} V ${y2} H ${b.x+b.w}`,label:[corridor+8,(y1+y2)/2],rotate:true};
+    const corridor = a.x+a.w+16+lane*5;
+    const labelFraction = Math.abs(a.y-b.y) > size.height+size.rowGap ? 1/3 : 1/2;
+    return {path:`M ${a.x+a.w} ${y1} H ${corridor} V ${y2} H ${b.x+b.w}`,
+      label:[corridor,y1+(y2-y1)*labelFraction],rotate:true};
   }
-  const track = lane === 1 ? layout.height-16 : 15+lane*6;
+  const track = lane === 1 ? layout.height-16 : 14+lane*5;
   const xOut=x1+(forward?20:-20), xIn=x2+(forward?-20:20);
   return {path:`M ${x1} ${y1} H ${xOut} V ${track} H ${xIn} V ${y2} H ${x2}`,label:[(xOut+xIn)/2,track]};
 }
@@ -93,8 +105,18 @@ function wireMarkup(edge, marker, index) {
   const badge = `${caption}${status ? ` · ${status}` : ""}`;
   const directed = hasDirection(edge);
   const title = `${badge} · ${directed ? "기록된 방향" : "방향 미기록"}`;
-  const truncated = caption.length > 9 ? `${caption.slice(0,8)}…` : caption;
-  const labelWidth = Math.min(78, 9*truncated.length+10);
+  let shortened = "";
+  let labelWidth = 15;
+  for (const char of caption) {
+    const charWidth = char === " " ? 4 : /[\x00-\x7f]/.test(char) ? 7 : 11.5;
+    if (labelWidth+charWidth > 76) {
+      shortened += "…";
+      labelWidth += 11;
+      break;
+    }
+    shortened += char;
+    labelWidth += charWidth;
+  }
   return `<g class="graph-edge" data-graph-edge="${escape(edge.id)}" data-lab-wire="${index}" data-edge-kind="${definition[1]}"
     data-edge-status="${escape(edge.status ?? "")}" ${directed ? "data-lab-wire-directed" : ""} role="button" tabindex="0"
     aria-label="${escape(title)}" aria-pressed="false" style="--graph-edge-delay:${Math.min(index,8)*24}ms">
@@ -103,8 +125,10 @@ function wireMarkup(edge, marker, index) {
     <path class="lab-wire-base" ${directed ? `marker-end="url(#${marker})"` : ""}/>
     <circle class="graph-port graph-start" r="3"/><circle class="graph-port graph-end" r="3"/>
     ${directed ? '<path class="lab-wire-pulse" pathLength="100"/>' : ""}
-    <g class="graph-wire-label" aria-hidden="true"><rect x="${-labelWidth/2}" y="-9" width="${labelWidth}" height="18" rx="4"/>
-      <text y="3.4" text-anchor="middle"${truncated.length>=8?` textLength="${labelWidth-9}" lengthAdjust="spacingAndGlyphs"`:""}>${escape(truncated)}</text></g>
+    <g class="graph-wire-label" aria-hidden="true" data-label-width="${labelWidth}">
+      <line class="graph-label-leader" stroke="currentColor"/>
+      <rect x="${-labelWidth/2}" y="-10" width="${labelWidth}" height="20" rx="4"/>
+      <text y="4" text-anchor="middle">${escape(shortened)}</text></g>
   </g>`;
 }
 
@@ -142,7 +166,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     <div class="lab-canvas graph-viewport" data-graph-viewport data-graph-gesture tabindex="0" role="region" aria-label="다이어그램. 확대와 화면 이동은 도구를 사용하세요." aria-describedby="${marker}-hint">
       <div class="graph-world">
         <svg class="lab-wires graph-wires" aria-label="기술 연결선" xmlns="http://www.w3.org/2000/svg">
-          <defs><marker id="${marker}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M 0 1 L 6 4 L 0 7" fill="none" stroke="#d8c6f0" stroke-width="1.3"/></marker></defs>
+          <defs><marker id="${marker}" markerWidth="14" markerHeight="14" refX="13" refY="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M 1 1 L 11 7 L 1 13 L 3.5 7 Z" fill="#e4d5f4"/></marker></defs>
           ${edges.map((edge,index)=>wireMarkup(edge,marker,index)).join("")}
         </svg>
         ${nodes.map(nodeMarkup).join("")}
@@ -166,6 +190,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const nodeElements = new Map([...world.querySelectorAll("[data-graph-node]")].map(item=>[item.dataset.graphNode,item]));
   const wires = new Map([...svg.querySelectorAll("[data-graph-edge]")].map(item=>[item.dataset.graphEdge,{
     item, paths:[...item.querySelectorAll("path")], hit:item.querySelector(".graph-wire-hit"), label:item.querySelector(".graph-wire-label"),
+    leader:item.querySelector(".graph-label-leader"),
     start:item.querySelector(".graph-start"), end:item.querySelector(".graph-end"),
   }]));
   const listeners = new AbortController();
@@ -204,10 +229,10 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     const nextWidth=viewport.clientWidth;
     if (nextWidth < 1 || nextWidth===width) return;
     width=nextWidth;
-    view=arrange(nodes,width<510,width);
+    view=arrange(nodes,width);
     height=view.stacked?view.height:Math.min(670,Math.max(372,view.height+38));
     viewport.dataset.graphLayout=view.stacked?"vertical":"horizontal";
-    viewport.style.height=`${height}px`;
+    viewport.style.height=`${height+viewport.offsetHeight-viewport.clientHeight}px`;
     world.style.width=`${view.width}px`;
     world.style.height=`${view.height}px`;
     svg.setAttribute("viewBox",`0 0 ${view.width} ${view.height}`);
@@ -215,12 +240,23 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       const node=nodeElements.get(String(id));
       Object.assign(node.style,{left:`${position.x}px`,top:`${position.y}px`,width:`${position.w}px`,height:`${position.h}px`});
     }
+    const labels = [];
     edges.forEach((edge,index)=>{
       const wire=wires.get(String(edge.id));
       const line=route(view,edge.from,edge.to,index,parallels.get(edge));
       if (!line) return;
       for (const path of wire.paths) path.setAttribute("d",line.path);
-      wire.label.setAttribute("transform",`translate(${line.label.join(" ")})${line.rotate ? " rotate(-90)" : ""}`);
+      const labelWidth = Number(wire.label.dataset.labelWidth);
+      const rx = (line.rotate ? 20 : labelWidth)/2;
+      const ry = (line.rotate ? labelWidth : 20)/2;
+      const candidates = [line.label,...(line.alternatives ?? [])].map(([x,y])=>[
+        clamp(x,rx+2,view.width-rx-2), clamp(y,ry+2,view.height-ry-2),
+      ]);
+      const [x,y] = candidates.find(([x,y])=>labels.every(label=>
+        Math.abs(x-label.x)>rx+label.rx+2 || Math.abs(y-label.y)>ry+label.ry+2)) ?? candidates[0];
+      labels.push({x,y,rx,ry});
+      wire.label.setAttribute("transform",`translate(${x} ${y})${line.rotate ? " rotate(-90)" : ""}`);
+      wire.leader.setAttribute("x1",String((line.labelLeader ?? x)-x));
       const from=wire.hit.getPointAtLength(0), to=wire.hit.getPointAtLength(wire.hit.getTotalLength());
       for (const [port, point] of [[wire.start,from],[wire.end,to]]) {
         port.setAttribute("cx",String(point.x));port.setAttribute("cy",String(point.y));
@@ -233,6 +269,8 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     }
     viewState=undefined;
     viewport.setAttribute("data-lab-drawn","");
+    const layoutMark = "radar-research-graph-layout";
+    if (!performance.getEntriesByName(layoutMark,"mark").length) performance.mark(layoutMark);
   }
 
   function requestDraw() {

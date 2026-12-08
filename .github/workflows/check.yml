@@ -31,6 +31,24 @@ jobs:
           node-version: '24'
       - run: npm run build && node scripts/preview/prepare.mjs --local
       - run: npm ci --prefix scripts/preview
+      - name: Install pinned Korean fonts
+        shell: bash
+        run: |
+          revision=523d033d6cb47f4a80c58a35753646f5c3608a78
+          directory="$HOME/.local/share/fonts/radar-review"
+          mkdir -p "$directory"
+          cd "$directory"
+          for face in Regular Bold; do
+            file="NotoSansKR-$face.otf"
+            curl --fail --location --silent --show-error --retry 3 --max-time 30 \
+              "https://raw.githubusercontent.com/notofonts/noto-cjk/$revision/Sans/SubsetOTF/KR/$file" -o "$file"
+          done
+          sha256sum -c <<'SUMS'
+          69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68  NotoSansKR-Regular.otf
+          5a6ceb287ed2fc6cfc6213144ebea68cbd94b20fc9eb873d8486493bf02d9bda  NotoSansKR-Bold.otf
+          SUMS
+          fc-cache -f "$directory"
+          fc-match -f '%{family}\n' 'Noto Sans KR:lang=ko' | grep -F 'Noto Sans KR'
       - name: Connect the runner video encoder
         shell: bash
         run: |
@@ -50,7 +68,8 @@ jobs:
       - name: Verify isolated Preview and record evidence
         env:
           RADAR_REVIEW_CHANNEL: ci-chromium
-          RADAR_REVIEW_BASELINE: https://23d49e58-opensource-radar-design-review.junyeong2107-radar-review.workers.dev
+          RADAR_REVIEW_BASELINE: https://b003941b-opensource-radar-design-review.junyeong2107-radar-review.workers.dev
+          RADAR_REVIEW_SOAK_MS: '45000'
         shell: bash
         run: |
           node scripts/preview/serve-ci.mjs > "$RUNNER_TEMP/radar-preview.log" 2>&1 &
@@ -60,7 +79,7 @@ jobs:
             cat "$RUNNER_TEMP/radar-preview.log"
             exit 1
           fi
-          timeout 150 node scripts/preview/review.mjs
+          timeout 200 node scripts/preview/review.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -36,16 +36,24 @@ export function mountResearch(root) {
   const tabs=[...root.querySelectorAll('[data-lab-mode]')];
   const selectedFilters=()=>Object.fromEntries([...filters.querySelectorAll('[name]')].map(input=>[input.name,input.value]));
   let projects=new Map(), records=[], filtered=[], preferred='', relation, supplemental;
+  let targetRecords=[];
   let mode='flow', graphType='flow', selectedItem, limit=sliceSize, complete=false, loading=false, failure=false;
-  let detailsOpen=true, detailsRequest, graph, currentGraph;
+  let detailsOpen=true, detailsRequest, detailsFrame, graph, currentGraph;
 
   function project(id) { return supplemental?.projects?.get(id) ?? projects.get(id) ?? {id}; }
   function byRelation(item) { return relationEndpoints(item).map(id=>project(id)); }
   function setOptions(name, entries) {
     const select=filters.querySelector(`[name="${name}"]`);
+    if (select.length===entries.length+1 && entries.every(([id,label],index)=>
+      select.options[index+1].value===id && select.options[index+1].text===label
+    )) return;
     const previous=select.value;
-    select.replaceChildren(select.options[0], ...entries.map(([id,label])=>new Option(label,id)));
-    select.value=entries.some(([id])=>id===previous)?previous:'';
+    select.length=1;
+    const choices=document.createDocumentFragment();
+    for (const [id,label] of entries) choices.append(new Option(label,id));
+    select.append(choices);
+    select.value=previous;
+    if (select.selectedIndex<0) select.selectedIndex=0;
   }
   function groups(item) {
     const repos=byRelation(item);
@@ -100,48 +108,73 @@ export function mountResearch(root) {
   }
 
   function renderDiagram() {
+    const [leftId,rightId]=relationEndpoints(relation);
+    const left=projects.get(leftId), right=projects.get(rightId);
+    if (currentGraph?.relation===relation && currentGraph.type===graphType &&
+        currentGraph.left===left && currentGraph.right===right && currentGraph.supplemental===supplemental) return;
+
     if (!panel.querySelector('[data-research-graph]')) {
       panel.innerHTML=`<div class="research-diagram-tools"><label>분석 유형<select data-research-type>${options(GRAPH_TYPES)}</select></label><small data-research-summary></small></div>
         <div class="research-analysis"><div data-research-graph></div><details class="research-inspector"${detailsOpen?' open':''}><summary>상세 분석</summary><div class="research-inspector-body" aria-live="polite"></div></details></div>`;
       panel.querySelector('[data-research-type]').value=graphType;
       panel.querySelector('.research-inspector').addEventListener('toggle',event=>{ detailsOpen=event.target.open; });
     }
-    const fullProjects=new Map([...projects,...(supplemental?.projects??[])]);
-    const model=buildGraph(graphType,relation,fullProjects,supplemental??{});
-    const signatures=JSON.stringify(model);
     const graphKey=`${graphType}:${relationKey(relation)}`;
-    if (currentGraph?.signature!==signatures) {
-      const graphRoot=panel.querySelector('[data-research-graph]');
-      const focused=graphRoot.contains(document.activeElement)?document.activeElement.dataset:null;
-      if (currentGraph?.key===graphKey && graphRoot.querySelector('[data-graph-dragging]')) {
-        const viewport=graphRoot.querySelector('[data-graph-viewport]');
-        viewport.addEventListener('lostpointercapture',render,{once:true});
-        return;
-      }
-      const viewState=currentGraph?.key===graphKey?graph?.snapshot():undefined;
-      graph?.dispose();
-      currentGraph={...model,signature:signatures,key:graphKey};
-      if (selectedItem?.node) {
-        const node=model.nodes.find(point=>point.id===selectedItem.node.id);
-        selectedItem=node?{node}:undefined;
-      }
-      if (selectedItem?.edge) {
-        const edge=model.edges.find(wire=>wire.id===selectedItem.edge.id);
-        selectedItem=edge?{edge}:undefined;
-      }
-      graph=renderGraph(graphRoot,model,item=>{
-        selectedItem=item;
-        renderInspector();
-      },selectedItem,viewState);
-      const focusKey=['graphNode','graphEdge','graphCommand','graphViewport'].find(key=>focused?.[key]!==undefined);
-      if (focusKey) {
-        [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge],[data-graph-command],[data-graph-viewport]')].find(element=>
-          element.dataset[focusKey]===focused[focusKey]
-        )?.focus({preventScroll:true});
-      }
+    const graphRoot=panel.querySelector('[data-research-graph]');
+    const focused=graphRoot.contains(document.activeElement)?document.activeElement.dataset:null;
+    if (currentGraph?.key===graphKey && graphRoot.querySelector('[data-graph-dragging]')) {
+      graphRoot.querySelector('[data-graph-viewport]').addEventListener('lostpointercapture',render,{once:true});
+      return;
+    }
+    const viewState=currentGraph?.key===graphKey?graph?.snapshot():undefined;
+    const model=buildGraph(graphType,relation,projects,supplemental);
+    graph?.dispose();
+    currentGraph={...model,key:graphKey,type:graphType,relation,left,right,supplemental};
+    if (selectedItem?.node) {
+      const node=model.nodes.find(point=>point.id===selectedItem.node.id);
+      selectedItem=node?{node}:undefined;
+    }
+    if (selectedItem?.edge) {
+      const edge=model.edges.find(wire=>wire.id===selectedItem.edge.id);
+      selectedItem=edge?{edge}:undefined;
+    }
+    graph=renderGraph(graphRoot,model,item=>{
+      selectedItem=item;
+      renderInspector();
+    },selectedItem,viewState);
+    const focusKey=['graphNode','graphEdge','graphCommand','graphViewport'].find(key=>focused?.[key]!==undefined);
+    if (focusKey) {
+      [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge],[data-graph-command],[data-graph-viewport]')].find(element=>
+        element.dataset[focusKey]===focused[focusKey]
+      )?.focus({preventScroll:true});
     }
     panel.querySelector('[data-research-summary]').textContent=model.summary??'';
-    renderInspector();
+  }
+
+  function cancelDetails() {
+    if (detailsFrame!==undefined) cancelAnimationFrame(detailsFrame);
+    detailsFrame=undefined;
+    detailsRequest?.abort();
+    detailsRequest=undefined;
+  }
+
+  function scheduleDetails() {
+    if (supplemental || detailsFrame!==undefined || detailsRequest) return;
+    // Let the graph draw and paint before selected-project, report and idea requests.
+    detailsFrame=requestAnimationFrame(()=>{
+      detailsFrame=requestAnimationFrame(async ()=>{
+        detailsFrame=undefined;
+        const request=new AbortController();
+        detailsRequest=request;
+        let data;
+        try { data=await loadResearchDetails(relation,{signal:request.signal}); }
+        catch { data={warnings:['request']}; }
+        if (detailsRequest!==request || request.signal.aborted) return;
+        detailsRequest=undefined;
+        supplemental=data;
+        render();
+      });
+    });
   }
 
   function render() {
@@ -149,7 +182,12 @@ export function mountResearch(root) {
     panel.setAttribute('aria-busy',String(loading&&!records.length));
     status.textContent=loading?`관계 ${records.length}건 불러오는 중`:`일치 ${filtered.length}건 · 전체 ${records.length}건${complete?'':' · 일부 자료'}`;
     root.querySelector('[data-research-partial-retry]').hidden=!failure||!records.length;
-    if (mode==='flow'&&relation) { renderDiagram(); return; }
+    if (mode==='flow'&&relation) {
+      renderDiagram();
+      scheduleDetails();
+      return;
+    }
+    cancelDetails();
     graph?.dispose();
     graph=undefined;
     currentGraph=undefined;
@@ -160,39 +198,39 @@ export function mountResearch(root) {
 
   function update() {
     const selections=selectedFilters();
-    filtered=records.filter(item=>(!selections.project||relationEndpoints(item).includes(selections.project))&&matchesRelation(item,projects,selections));
-    if (target.dataset.signature!==JSON.stringify(filtered.map(relationKey))) {
-      target.dataset.signature=JSON.stringify(filtered.map(relationKey));
-      target.replaceChildren(...filtered.map(item=>new Option(item.title,relationKey(item))));
+    filtered=Object.values(selections).some(Boolean)
+      ? records.filter(item=>(!selections.project||relationEndpoints(item).includes(selections.project))&&matchesRelation(item,projects,selections))
+      : records;
+    if (targetRecords!==filtered) {
+      let common=0;
+      while (common<filtered.length && targetRecords[common]===filtered[common]) common++;
+      if (target.length!==common || filtered.length!==common) {
+        target.length=common;
+        const choices=document.createDocumentFragment();
+        for (let index=common; index<filtered.length; index++) {
+          const item=filtered[index];
+          choices.append(new Option(item.title,relationKey(item)));
+        }
+        target.append(choices);
+      }
+      targetRecords=filtered;
     }
-    const next=filtered.find(item=>relationKey(item)===preferred)??filtered[0];
-    if (next) target.value=relationKey(next);
+    if (preferred) target.value=preferred;
+    if (!preferred || (target.selectedIndex<0 && filtered.length)) target.selectedIndex=0;
+    const next=filtered[target.selectedIndex];
     target.disabled=!next;
     const ids=next?relationEndpoints(next):[];
     filters.querySelector('.research-neighbors').innerHTML=ids.map(id=>`<a href="${localLink(id)}">${escape(project(id).repo??id)}</a>`).join('');
     if (relation!==next) {
-      detailsRequest?.abort();
+      cancelDetails();
       relation=next;
       supplemental=undefined;
       selectedItem=undefined;
-      if (next) {
-        const request=new AbortController();
-        detailsRequest=request;
-        loadResearchDetails(next,{signal:request.signal}).then(data=>{
-          if (detailsRequest!==request||request.signal.aborted) return;
-          supplemental=data;
-          render();
-        }).catch(()=>{
-          if (detailsRequest!==request||request.signal.aborted) return;
-          supplemental={warnings:['request']};
-          render();
-        });
-      }
     }
     render();
   }
 
-  function activate(next, focus) {
+  function activate(next, focus, refreshSelection=false) {
     mode=next;
     for (const tab of tabs) {
       const active=tab.dataset.labMode===mode;
@@ -200,7 +238,8 @@ export function mountResearch(root) {
       tab.setAttribute('aria-selected',String(active));
       if (active&&focus) tab.focus({preventScroll:true});
     }
-    render();
+    if (refreshSelection) update();
+    else render();
   }
   async function refresh() {
     if (loading) return;
@@ -212,9 +251,15 @@ export function mountResearch(root) {
       setOptions('category',[...new Set([...projects.values()].map(p=>p.category).filter(Boolean))].sort().map(value=>[value,value]));
       update();
     }
-    try { ingest({...await loadResearch({onPage:ingest}),complete:true}); }
-    catch { failure=true; }
-    finally { loading=false; render(); }
+    try {
+      const data=await loadResearch({onPage:ingest});
+      loading=false;
+      ingest(data);
+    } catch {
+      loading=false;
+      failure=true;
+      render();
+    }
   }
 
   filters.addEventListener('input',event=>{
@@ -234,7 +279,7 @@ export function mountResearch(root) {
     if (button.dataset.labMode) activate(button.dataset.labMode);
     else if (button.hasAttribute('data-research-retry')||button.hasAttribute('data-research-partial-retry')) void refresh();
     else if (button.hasAttribute('data-research-more')) { limit+=sliceSize; render(); }
-    else if (button.dataset.researchOpen) { preferred=button.dataset.researchOpen; activate('flow'); update(); target.focus(); }
+    else if (button.dataset.researchOpen) { preferred=button.dataset.researchOpen; activate('flow',false,true); target.focus(); }
   });
   root.querySelector('[role=tablist]').addEventListener('keydown',event=>{
     const index=tabs.indexOf(event.target), offset={ArrowLeft:-1,ArrowRight:1,Home:-index,End:tabs.length-index-1}[event.key];

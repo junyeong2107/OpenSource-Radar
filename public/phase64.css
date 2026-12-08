@@ -10,7 +10,7 @@
 [hidden] { display:none!important; }
 .radar-front {
   margin:0; background:var(--surface); color:var(--front-text); color-scheme:dark;
-  font:15px/1.5 "Segoe UI","Malgun Gothic",system-ui,sans-serif;
+  font:15px/1.5 "Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",system-ui,sans-serif;
 }
 .radar-front *, .radar-front *::before, .radar-front *::after { box-sizing:border-box; }
 .radar-front h1,.radar-front h2,.radar-front h3,.radar-front h4,.radar-front p { margin:0; }
@@ -66,7 +66,9 @@
 .front-app>.workspace-rail a[aria-current],.phase64-shell .layout>.workspace-rail a[aria-current] { background:#3a3450;color:#ede4ff; }
 .phase64-shell .layout>.workspace-rail .rail-brand,.front-app>.workspace-rail .rail-brand {
   font-weight:750;margin-bottom:12px;padding-bottom:13px;border-bottom:1px solid var(--slate);border-radius:0;color:#faf8ff;
+  white-space:normal;line-height:1.22;
 }
+.workspace-rail .rail-brand img { flex:none;width:clamp(23px,2.4vw,35px);height:auto; }
 .rail-break { margin:9px 9px 3px;color:#a7a7bc;font-size:11px;font-weight:650; }
 .rail-foot { margin-top:auto; }
 .rail-management { margin-top:auto; }
