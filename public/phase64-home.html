@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="GitHub 오픈소스 탐색, 기술 연결 연구와 보고서 보관함">
+  <title>OpenSource Radar</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/phase64.css">
+  <link rel="stylesheet" href="/phase64-intro.css">
+  <link rel="stylesheet" href="/phase64-lab.css">
+  <script src="/phase64-home.js" type="module"></script>
+</head>
+<body class="radar-front">
+  <a href="#discovery" class="front-skip">기술 탐색으로 이동</a>
+  <header class="front-top">
+    <a class="front-brand" href="#intro"><span aria-hidden="true">◉</span> OpenSource Radar</a>
+    <nav aria-label="주 메뉴">
+      <a href="#discovery">기술 탐색</a>
+      <a href="#research">연결 연구</a>
+      <a href="#workspace">보관함</a>
+    </nav>
+  </header>
+  <section id="intro" class="phase64-intro"></section>
+  <main class="front-app">
+    <!-- workspace-rail -->
+    <div class="front-content">
+      <div class="front-toolbar">
+        <span class="front-location"><span aria-hidden="true">◎</span><span id="front-current">기술 탐색</span></span>
+        <form action="/search" role="search" aria-label="통합 검색">
+          <input type="search" name="q" aria-label="프로젝트, 보고서, 아이디어 검색" placeholder="프로젝트, 보고서, 아이디어 검색">
+          <button type="submit">검색</button>
+        </form>
+      </div>
+      <section id="discovery" class="front-view" tabindex="-1"></section>
+      <section id="research" class="front-view" tabindex="-1" hidden></section>
+      <section id="workspace" class="front-view" tabindex="-1" hidden></section>
+    </div>
+  </main>
+</body>
+</html>

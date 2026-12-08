@@ -250,7 +250,10 @@ test("Phase 06 홈과 운영 화면, 캐시된 원본 자산, 연구 미리보�
   assert.match(home.data,/id="discovery"/);
   assert.match(home.data,/id="research"/);
   assert.match(home.data,/id="workspace"/);
-  assert.match(home.data,/class="assembly-status" hidden/);
+  assert.match(home.data,/id="intro"/);
+  assert.match(home.data,/src="\/phase64-home\.js"/);
+  const intro = await call(db,"/phase64-intro.js");
+  assert.equal(intro.res.status,200);
   assert.doesNotMatch(home.data,/src="\/radar.js"/);
   for (const path of ["/dashboard","/reports/qa-report","/operations","/search"]) {
     const shell = await call(db,path);

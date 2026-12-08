@@ -3,7 +3,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 const assets = {};
 const workspaceRail = await readFile(new URL("./public/workspace-rail.html", import.meta.url), "utf8");
 for (const [path, file, type] of [
-  ["/", "home.html", "text/html; charset=utf-8"],
+  ["/", "phase64-home.html", "text/html; charset=utf-8"],
   ["/workspace-shell.html", "index.html", "text/html; charset=utf-8"],
   ["/home.css", "home.css", "text/css; charset=utf-8"],
   ["/workspace.css", "workspace.css", "text/css; charset=utf-8"],
@@ -15,6 +15,13 @@ for (const [path, file, type] of [
   ["/radar.css", "radar.css", "text/css; charset=utf-8"],
   ["/radar.js", "radar.js", "text/javascript; charset=utf-8"],
   ["/export.js", "export.js", "text/javascript; charset=utf-8"],
+  ["/phase64.css", "phase64.css", "text/css; charset=utf-8"],
+  ["/phase64-home.js", "phase64-home.js", "text/javascript; charset=utf-8"],
+  ["/phase64-documents.js", "phase64-documents.js", "text/javascript; charset=utf-8"],
+  ["/phase64-intro.css", "phase64-intro.css", "text/css; charset=utf-8"],
+  ["/phase64-intro.js", "phase64-intro.js", "text/javascript; charset=utf-8"],
+  ["/phase64-lab.css", "phase64-lab.css", "text/css; charset=utf-8"],
+  ["/phase64-lab.js", "phase64-lab.js", "text/javascript; charset=utf-8"],
   ["/icon.svg", "icon.svg", "image/svg+xml"],
   ["/integration.md", "../INTEGRATION.md", "text/markdown; charset=utf-8"],
 ]) {
@@ -22,7 +29,8 @@ for (const [path, file, type] of [
   assets[path] = [type, type.startsWith("text/html") ? content.replace("<!-- workspace-rail -->", workspaceRail) : content];
 }
 assets["/shore.webp"] = ["image/webp", (await readFile(new URL("./public/shore.webp", import.meta.url))).toString("base64")];
-for (const path of ["/home.css","/home.js","/assembly.js","/shore.webp","/workspace.css","/research.js","/foam.svg","/folder.svg"]) {
+for (const path of Object.keys(assets).filter(path=>path.startsWith("/phase64")||
+  ["/home.css","/home.js","/assembly.js","/shore.webp","/workspace.css","/research.js","/foam.svg","/folder.svg"].includes(path))) {
   const asset = assets[path];
   asset.push('"' + createHash("sha256").update(asset[1]).digest("hex") + '"');
 }
