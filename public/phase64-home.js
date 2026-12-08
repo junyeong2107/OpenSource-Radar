@@ -1,5 +1,6 @@
 import { mountIntro } from "/phase64-intro.js";
 import { renderFolder, reportType } from "/phase64-documents.js";
+import { setupScenes } from "/phase64-scenes.js";
 
 const names = {discovery:"기술 탐색",research:"연결 연구",workspace:"연구 보관함"};
 const mounts = new Set();
@@ -44,15 +45,10 @@ async function mountWorkspace(root) {
   ]);
 }
 
-async function show(name) {
+async function mountScene(name) {
   if (!Object.hasOwn(names,name)) return;
   const section = document.getElementById(name);
   document.getElementById("front-current").textContent=names[name];
-  for(const item of Object.keys(names)) document.getElementById(item).hidden=item!==name;
-  for(const link of document.querySelectorAll(".radar-front a[data-section]")) {
-    if(link.dataset.section===name) link.setAttribute("aria-current","page");
-    else link.removeAttribute("aria-current");
-  }
   if (mounts.has(name)) return;
   mounts.add(name);
   try {
@@ -64,29 +60,8 @@ async function show(name) {
   } catch {
     mounts.delete(name);
     section.innerHTML='<p>작업 영역을 불러오지 못했습니다. <button type="button" class="front-button">다시 시도</button></p>';
-    section.querySelector("button").addEventListener("click",()=>show(name),{once:true});
+    section.querySelector("button").addEventListener("click",()=>mountScene(name),{once:true});
   }
 }
 
-function route() {
-  const name=location.hash.slice(1);
-  if (!Object.hasOwn(names,name)) return;
-  void show(name);
-  requestAnimationFrame(()=>document.getElementById(name).scrollIntoView({block:"start"}));
-}
-
-window.addEventListener("hashchange",route);
-document.addEventListener("click",(event)=>{
-  const link=event.target.closest('a[href^="#"],.front-app a[href^="/#"]');
-  if(!link || event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  const name=link.hash.slice(1);
-  if(!Object.hasOwn(names,name)) return;
-  void show(name);
-});
-if (Object.hasOwn(names,location.hash.slice(1))) route();
-else {
-  const preload = new IntersectionObserver(([entry])=>{
-    if(entry.isIntersecting){preload.disconnect();if(mounts.size===0)void show("discovery");}
-  });
-  preload.observe(document.querySelector(".front-app"));
-}
+setupScenes(mountScene);

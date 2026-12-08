@@ -9,9 +9,10 @@
   <link rel="stylesheet" href="/phase64.css">
   <link rel="stylesheet" href="/phase64-intro.css">
   <link rel="stylesheet" href="/phase64-lab.css">
+  <link rel="stylesheet" href="/phase64-scenes.css">
   <script src="/phase64-home.js" type="module"></script>
 </head>
-<body class="radar-front">
+<body class="radar-front" data-scene="intro">
   <a href="#discovery" class="front-skip">기술 탐색으로 이동</a>
   <header class="front-top">
     <a class="front-brand" href="#intro"><span aria-hidden="true">◉</span> OpenSource Radar</a>
@@ -21,8 +22,8 @@
       <a href="#workspace">보관함</a>
     </nav>
   </header>
-  <section id="intro" class="phase64-intro"></section>
-  <main class="front-app">
+  <section id="intro" class="phase64-intro" tabindex="-1"></section>
+  <main class="front-app" hidden>
     <!-- workspace-rail -->
     <div class="front-content">
       <div class="front-toolbar">
@@ -37,5 +38,12 @@
       <section id="workspace" class="front-view" tabindex="-1" hidden></section>
     </div>
   </main>
+  <div class="scene-veil" aria-hidden="true">
+    <svg class="scene-traces" viewBox="0 0 800 420" fill="none" preserveAspectRatio="xMidYMid meet" focusable="false">
+      <path pathLength="1" transform="translate(0 420) scale(1 -1)" d="M70 210h114c98 0 74-110 173-110h89c92 0 72 110 171 110h112"/>
+      <path pathLength="1" d="M70 210h114c98 0 74 110 173 110h89c92 0 72-110 171-110h112"/>
+      <path pathLength="1" d="M70 210h659"/>
+    </svg>
+  </div>
 </body>
 </html>

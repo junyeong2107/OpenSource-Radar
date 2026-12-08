@@ -17,6 +17,8 @@ for (const [path, file, type] of [
   ["/export.js", "export.js", "text/javascript; charset=utf-8"],
   ["/phase64.css", "phase64.css", "text/css; charset=utf-8"],
   ["/phase64-home.js", "phase64-home.js", "text/javascript; charset=utf-8"],
+  ["/phase64-scenes.js", "phase64-scenes.js", "text/javascript; charset=utf-8"],
+  ["/phase64-scenes.css", "phase64-scenes.css", "text/css; charset=utf-8"],
   ["/phase64-documents.js", "phase64-documents.js", "text/javascript; charset=utf-8"],
   ["/phase64-intro.css", "phase64-intro.css", "text/css; charset=utf-8"],
   ["/phase64-intro.js", "phase64-intro.js", "text/javascript; charset=utf-8"],
