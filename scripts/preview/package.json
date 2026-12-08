@@ -2,5 +2,5 @@
   "name": "radar-design-review",
   "private": true,
   "dependencies": {"playwright": "1.57.0"},
-  "optionalDependencies": {"@sparticuz/chromium": "143.0.4"}
+  "optionalDependencies": {"@ffmpeg-installer/linux-x64": "4.1.0", "@sparticuz/chromium": "143.0.4"}
 }

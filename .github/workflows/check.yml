@@ -34,11 +34,19 @@ jobs:
       - name: Connect the runner video encoder
         shell: bash
         run: |
-          ffmpeg_path=$(command -v ffmpeg)
-          ffmpeg_revision=$(node -p 'require("./scripts/preview/node_modules/playwright-core/browsers.json").browsers.find(browser => browser.name === "ffmpeg").revision')
-          cache="$HOME/.cache/ms-playwright/ffmpeg-$ffmpeg_revision"
-          mkdir -p "$cache"
-          ln -sf "$ffmpeg_path" "$cache/ffmpeg-linux"
+          node --input-type=module -e '
+            import {mkdirSync,copyFileSync,chmodSync,readFileSync} from "node:fs";
+            import {join,resolve} from "node:path";
+            import {homedir} from "node:os";
+            const modules=resolve("scripts/preview/node_modules");
+            const {browsers}=JSON.parse(readFileSync(join(modules,"playwright-core/browsers.json"),"utf8"));
+            const rev=browsers.find(browser=>browser.name==="ffmpeg").revision;
+            const dir=join(homedir(),".cache/ms-playwright",`ffmpeg-${rev}`);
+            const target=join(dir,"ffmpeg-linux");
+            mkdirSync(dir,{recursive:true});
+            copyFileSync(join(modules,"@ffmpeg-installer/linux-x64/ffmpeg"),target);
+            chmodSync(target,0o755);
+          '
       - name: Verify isolated Preview and record evidence
         env:
           RADAR_REVIEW_CHANNEL: ci-chromium
