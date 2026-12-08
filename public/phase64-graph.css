@@ -147,8 +147,8 @@
 .graph-node[data-graph-dim], .graph-edge[data-graph-dim] { opacity: .78; }
 .graph-node[data-graph-dim]:is(:hover,:focus-visible), .graph-edge[data-graph-dim]:is(:hover,:focus-visible) { opacity: 1; }
 
-.research-graph .graph-viewport[data-lab-drawn] .graph-node { animation: graph-node-in .22s ease-out var(--graph-node-delay) backwards; }
-.research-graph .graph-viewport[data-lab-drawn] .graph-wires { animation: graph-node-in .24s ease-out .24s backwards; }
+.research-graph .graph-viewport[data-lab-drawn]:not([data-graph-refresh]) .graph-node { animation: graph-node-in .22s ease-out var(--graph-node-delay) backwards; }
+.research-graph .graph-viewport[data-lab-drawn]:not([data-graph-refresh]) .graph-wires { animation: graph-node-in .24s ease-out .24s backwards; }
 .research-graph .graph-viewport[data-graph-paused] :is(.graph-node,.graph-wires,.lab-wire-pulse) { animation-play-state: paused; }
 @keyframes graph-node-in { from { opacity: 0; } }
 @keyframes graph-signal { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; opacity: 0; } }

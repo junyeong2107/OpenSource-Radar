@@ -128,6 +128,15 @@ async function verifyGraphs(page, profile) {
     const nodes=page.locator('[data-graph-node]');
     assert.ok(await nodes.count()>=3);
     assert.ok(await page.locator('.lab-wire-base').first().evaluate(path=>path.getTotalLength())>15);
+    const portsAligned=await page.locator('.graph-edge').evaluateAll(edges=>edges.every(edge=>{
+      const path=edge.querySelector('.lab-wire-base');
+      return [['.graph-start',path.getPointAtLength(0)],['.graph-end',path.getPointAtLength(path.getTotalLength())]]
+        .every(([selector,point])=>{
+          const circle=edge.querySelector(selector);
+          return Math.hypot(circle.cx.baseVal.value-point.x,circle.cy.baseVal.value-point.y)<1;
+        });
+    }));
+    assert.ok(portsAligned,`${view} ports should match wire endpoints`);
     const overlap=await nodes.evaluateAll(all=>all.some((node,i)=>{
       const a=node.getBoundingClientRect();
       return all.slice(i+1).some(other=>{const b=other.getBoundingClientRect();return Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;});

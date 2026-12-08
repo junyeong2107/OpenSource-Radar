@@ -66,7 +66,7 @@ function route(layout, from, to, index, parallel) {
     const end = ascending ? b.y+b.h : b.y;
     if (Math.abs(a.index-b.index)===1) {
       const mid = (start+end)/2;
-      return {path:`M ${x} ${start} V ${end}`,label:[x+shift,mid]};
+      return {path:`M ${x} ${start} V ${end}`,from:[x,start],to:[x,end],label:[x+shift,mid]};
     }
     const goRight = lane === 1;
     const side = goRight ? a.x+a.w : a.x;
@@ -75,7 +75,7 @@ function route(layout, from, to, index, parallel) {
     const labelX = corridor+(goRight?-43:43);
     const nextGap = ascending ? a.y-size.rowGap/2 : a.y+a.h+size.rowGap/2;
     const lastGap = ascending ? b.y+b.h+size.rowGap/2 : b.y-size.rowGap/2;
-    return {path:`M ${side} ${y1} H ${corridor} V ${y2} H ${side}`,
+    return {path:`M ${side} ${y1} H ${corridor} V ${y2} H ${side}`,from:[side,y1],to:[side,y2],
       label:[labelX,nextGap], alternatives:[[labelX,lastGap],[labelX,nextGap-22],[labelX,nextGap+22]], labelLeader:corridor};
   }
   const forward = a.x < b.x;
@@ -84,18 +84,18 @@ function route(layout, from, to, index, parallel) {
   if (Math.abs(a.x-b.x) <= a.w+size.columnGap && a.x !== b.x) {
     const offset = (x2-x1)*.55+shift/2;
     const label=[(x1+x2)/2,(y1+y2)/2];
-    return {path:`M ${x1} ${y1} C ${x1+offset} ${y1}, ${x2-offset} ${y2}, ${x2} ${y2}`,label,
+    return {path:`M ${x1} ${y1} C ${x1+offset} ${y1}, ${x2-offset} ${y2}, ${x2} ${y2}`,from:[x1,y1],to:[x2,y2],label,
       alternatives:[[label[0],label[1]-24],[label[0],label[1]+24]]};
   }
   if (a.x === b.x) {
     const corridor = a.x+a.w+16+lane*5;
     const labelFraction = Math.abs(a.y-b.y) > size.height+size.rowGap ? 1/3 : 1/2;
-    return {path:`M ${a.x+a.w} ${y1} H ${corridor} V ${y2} H ${b.x+b.w}`,
+    return {path:`M ${a.x+a.w} ${y1} H ${corridor} V ${y2} H ${b.x+b.w}`,from:[a.x+a.w,y1],to:[b.x+b.w,y2],
       label:[corridor,y1+(y2-y1)*labelFraction],rotate:true};
   }
   const track = lane === 1 ? layout.height-16 : 14+lane*5;
   const xOut=x1+(forward?20:-20), xIn=x2+(forward?-20:20);
-  return {path:`M ${x1} ${y1} H ${xOut} V ${track} H ${xIn} V ${y2} H ${x2}`,label:[(xOut+xIn)/2,track]};
+  return {path:`M ${x1} ${y1} H ${xOut} V ${track} H ${xIn} V ${y2} H ${x2}`,from:[x1,y1],to:[x2,y2],label:[(xOut+xIn)/2,track]};
 }
 
 function wireMarkup(edge, marker, index) {
@@ -163,7 +163,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       ${controls.map(([key,symbol,label])=>`<button type="button" data-graph-command="${key}" aria-label="${label}" title="${label}" ${key==="pan"?'aria-pressed="false"':""}><span aria-hidden="true">${symbol}</span><span class="graph-command-label">${label}</span></button>`).join("")}
       <output class="graph-zoom" aria-label="배율">100%</output>
     </div>
-    <div class="lab-canvas graph-viewport" data-graph-viewport data-graph-gesture tabindex="0" role="region" aria-label="다이어그램. 확대와 화면 이동은 도구를 사용하세요." aria-describedby="${marker}-hint">
+    <div class="lab-canvas graph-viewport" data-graph-viewport data-graph-gesture ${viewState ? 'data-graph-refresh' : ''} tabindex="0" role="region" aria-label="다이어그램. 확대와 화면 이동은 도구를 사용하세요." aria-describedby="${marker}-hint">
       <div class="graph-world">
         <svg class="lab-wires graph-wires" aria-label="기술 연결선" xmlns="http://www.w3.org/2000/svg">
           <defs><marker id="${marker}" markerWidth="14" markerHeight="14" refX="13" refY="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M 1 1 L 11 7 L 1 13 L 3.5 7 Z" fill="#e4d5f4"/></marker></defs>
@@ -189,7 +189,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const output = panel.querySelector(".graph-zoom");
   const nodeElements = new Map([...world.querySelectorAll("[data-graph-node]")].map(item=>[item.dataset.graphNode,item]));
   const wires = new Map([...svg.querySelectorAll("[data-graph-edge]")].map(item=>[item.dataset.graphEdge,{
-    item, paths:[...item.querySelectorAll("path")], hit:item.querySelector(".graph-wire-hit"), label:item.querySelector(".graph-wire-label"),
+    item, paths:[...item.querySelectorAll("path")], label:item.querySelector(".graph-wire-label"),
     leader:item.querySelector(".graph-label-leader"),
     start:item.querySelector(".graph-start"), end:item.querySelector(".graph-end"),
   }]));
@@ -257,9 +257,8 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       labels.push({x,y,rx,ry});
       wire.label.setAttribute("transform",`translate(${x} ${y})${line.rotate ? " rotate(-90)" : ""}`);
       wire.leader.setAttribute("x1",String((line.labelLeader ?? x)-x));
-      const from=wire.hit.getPointAtLength(0), to=wire.hit.getPointAtLength(wire.hit.getTotalLength());
-      for (const [port, point] of [[wire.start,from],[wire.end,to]]) {
-        port.setAttribute("cx",String(point.x));port.setAttribute("cy",String(point.y));
+      for (const [port, [portX,portY]] of [[wire.start,line.from],[wire.end,line.to]]) {
+        port.setAttribute("cx",String(portX));port.setAttribute("cy",String(portY));
       }
     });
     fit();
