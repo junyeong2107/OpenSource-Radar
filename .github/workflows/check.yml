@@ -17,3 +17,71 @@ jobs:
         with:
           node-version: '24'
       - run: npm run check
+  review:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/phase-06.4-frontend-rebuild'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: npm run build && node scripts/preview/prepare.mjs --local
+      - run: npm ci --prefix scripts/preview
+      - run: npm exec --prefix scripts/preview -- playwright install --with-deps chromium
+      - name: Verify isolated Preview and record evidence
+        shell: bash
+        run: |
+          config=dist/review-worker/wrangler.local.json
+          persist=dist/review-d1
+          npx --yes wrangler@4.171.1 d1 migrations apply PREVIEW_DB --local --persist-to "$persist" --config "$config"
+          npx --yes wrangler@4.171.1 dev --local --ip 127.0.0.1 --port 8814 --persist-to "$persist" --config "$config" > "$RUNNER_TEMP/radar-preview.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          if ! curl --fail --retry 18 --retry-all-errors --retry-delay 1 --silent --show-error http://127.0.0.1:8814/ >/dev/null; then
+            cat "$RUNNER_TEMP/radar-preview.log"
+            exit 1
+          fi
+          node scripts/preview/review.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-design-review-${{ github.sha }}
+          path: dist/review-artifacts/
+          if-no-files-found: warn
+          retention-days: 3
+  preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/phase-06.4-frontend-rebuild' && vars.RADAR_PREVIEW_ENABLED == 'true'
+    needs: review
+    concurrency:
+      group: radar-design-preview
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - run: npm run build && node scripts/preview/prepare.mjs
+      - name: Publish public design Preview
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.RADAR_PREVIEW_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.RADAR_PREVIEW_CLOUDFLARE_TOKEN }}
+          PREVIEW_URL: ${{ vars.RADAR_PREVIEW_URL }}
+        shell: bash
+        run: |
+          set -eu
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          [[ "$PREVIEW_URL" =~ ^https://phase-06-4-review-opensource-radar-design-review\.[a-z0-9-]+\.workers\.dev/?$ ]]
+          config=dist/review-worker/wrangler.preview.json
+          npx --yes wrangler@4.171.1 d1 migrations apply PREVIEW_DB --remote --config "$config"
+          npx --yes wrangler@4.171.1 preview --config "$config" --name phase-06-4-review --ignore-base-config --json --message "$GITHUB_SHA" | tee "$RUNNER_TEMP/radar-preview-deploy.json"
+          RADAR_REVIEW_URL="$PREVIEW_URL" node scripts/preview/verify-public.mjs
+          printf '### Design Preview\n\n[%s](%s)\n\nCommit `%s`\n' "$PREVIEW_URL" "$PREVIEW_URL" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
