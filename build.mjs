@@ -27,6 +27,11 @@ for (const [path, file, type] of [
   ["/phase64-intro.js", "phase64-intro.js", "text/javascript; charset=utf-8"],
   ["/phase64-lab.css", "phase64-lab.css", "text/css; charset=utf-8"],
   ["/phase64-lab.js", "phase64-lab.js", "text/javascript; charset=utf-8"],
+  ["/phase64-research.js", "phase64-research.js", "text/javascript; charset=utf-8"],
+  ["/phase64-research.css", "phase64-research.css", "text/css; charset=utf-8"],
+  ["/phase64-research-data.js", "phase64-research-data.js", "text/javascript; charset=utf-8"],
+  ["/phase64-graph.js", "phase64-graph.js", "text/javascript; charset=utf-8"],
+  ["/phase64-graph.css", "phase64-graph.css", "text/css; charset=utf-8"],
   ["/icon.svg", "icon.svg", "image/svg+xml"],
   ["/integration.md", "../INTEGRATION.md", "text/markdown; charset=utf-8"],
 ]) {

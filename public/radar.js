@@ -286,7 +286,7 @@ function projectParams(path) {
   params.set("view",path.slice(1));
   return params;
 }
-async function route({refresh=false}={}) {
+async function route({refresh=false, scrollTop=0}={}) {
   const seq=++routeSeq;
   clearTimeout(growthTimer);
   if(!refresh) activeDetail=undefined;
@@ -345,7 +345,10 @@ async function route({refresh=false}={}) {
     next.names=new Map([...(Array.isArray(next.projects)?next.projects:[]),...(next.ideas?.projects??[]),...(next.relations?.projects??[])].map(p=>[p.id,p]));
     data=next;
     activeDetail=detail;
-    $("#content").innerHTML=render();
+    const content = $("#content");
+    const position = refresh ? content.scrollTop : scrollTop;
+    content.innerHTML=render();
+    content.scrollTop=position;
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
     if(path==="/ideas" && params.get("create")==="idea") {
       params.delete("create");
@@ -364,10 +367,12 @@ async function route({refresh=false}={}) {
   }
 }
 function go(url,{scroll=true}={}) {
+  const content = $("#content");
+  const scrollTop = scroll ? 0 : content.scrollTop;
   history.pushState(null,"",url);
   $(".section-menu").open=false;
-  if(scroll) { window.scrollTo(0,0); $("#content").focus({preventScroll:true}); }
-  route();
+  if(scroll) content.focus({preventScroll:true});
+  route({scrollTop});
 }
 function alter(updates,{reset=true}={}) {
   const q=query();

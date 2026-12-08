@@ -1,20 +1,12 @@
 const order = ["intro", "discovery", "research", "workspace"];
 const editable = "input, textarea, select, [contenteditable], [role=slider], [role=spinbutton]";
 const pieces = "[data-intro-piece], [data-intro-berth]";
+const reserved = `${editable}, dialog, [role=dialog]`;
 const quietPeriod = 240;
 
 function readRoute() {
   const hash = location.hash.slice(1);
   return order.includes(hash) ? hash : "intro";
-}
-
-function findScroller(target, direction) {
-  for (let node = target; node instanceof HTMLElement && node !== document.body; node = node.parentElement) {
-    const range = node.scrollHeight - node.clientHeight;
-    if (range <= 2 || !/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) continue;
-    if (direction > 0 ? node.scrollTop < range - 2 : node.scrollTop > 2) return node;
-  }
-  return null;
 }
 
 function transitionFor(from, to) {
@@ -28,7 +20,19 @@ export function setupScenes(mount) {
   const header = document.querySelector(".front-top");
   const app = document.querySelector(".front-app");
   const veil = document.querySelector(".scene-veil");
+  const jump = document.querySelector(".scene-jump");
+  const rail = app.querySelector(".workspace-rail");
   const sections = new Map(order.map(name => [name, document.getElementById(name)]));
+  const intro = sections.get("intro");
+  const previous = jump.querySelector('[data-scene-step="-1"]');
+  const next = jump.querySelector('[data-scene-step="1"]');
+  const railJump = document.createElement("button");
+  railJump.type = "button";
+  railJump.className = "scene-rail-jump";
+  railJump.dataset.sceneShift = "";
+  railJump.textContent = "장면 이동";
+  railJump.addEventListener("click", () => jump.querySelector("[aria-current]").focus());
+  rail?.append(railJump);
   const scrollPositions = new Map();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let current;
@@ -38,6 +42,11 @@ export function setupScenes(mount) {
   let wheelTime = -Infinity;
   let wheelDistance = 0;
   let wheelMode = "";
+  let wheelZone;
+
+  function blocksNavigation(target) {
+    return target.closest(reserved) || document.querySelector("dialog[open]");
+  }
 
   function render(name, focus) {
     const departing = current && sections.get(current);
@@ -52,9 +61,16 @@ export function setupScenes(mount) {
     const section = sections.get(name);
     if (scrollPositions.has(name)) section.scrollTop = scrollPositions.get(name);
     void mount(name);
-    for (const link of document.querySelectorAll("a[data-section]")) {
-      if (link.dataset.section === name) link.setAttribute("aria-current", "page");
+    for (const link of document.querySelectorAll("a[data-section], a[data-scene-select]")) {
+      if ((link.dataset.section ?? link.dataset.sceneSelect) === name) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
+    }
+    const index = order.indexOf(name);
+    const activeStep = document.activeElement;
+    previous.disabled = index === 0;
+    next.disabled = index === order.length - 1;
+    if ((activeStep === previous && previous.disabled) || (activeStep === next && next.disabled)) {
+      jump.querySelector("[aria-current]").focus();
     }
     if (focus || focusIsLeaving) section.focus({preventScroll:true});
   }
@@ -123,7 +139,11 @@ export function setupScenes(mount) {
     const name = link.hash.slice(1) || "intro";
     if (!order.includes(name)) return;
     event.preventDefault();
-    navigate(name, true);
+    navigate(name, !link.hasAttribute("data-scene-select"));
+  });
+  jump.addEventListener("click", event => {
+    const button = event.target.closest("[data-scene-step]");
+    if (button) step(Number(button.dataset.sceneStep), false);
   });
 
   document.addEventListener("pointerdown", event => {
@@ -137,17 +157,29 @@ export function setupScenes(mount) {
   }
   window.addEventListener("blur", () => { dragPointer = null; });
 
-  window.addEventListener("wheel", event => {
+  function markContentWheel(event) {
+    if (!event.deltaY || event.ctrlKey || event.shiftKey) return;
+    wheelTime = performance.now();
+    wheelMode = "content";
+  }
+  app.addEventListener("wheel", event => {
+    if (!event.target.closest("[data-scene-shift]")) markContentWheel(event);
+  }, {passive:true});
+
+  function onSceneWheel(event) {
     if (event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-    const direction = Math.sign(event.deltaY);
+    if (blocksNavigation(event.target)) {
+      markContentWheel(event);
+      return;
+    }
     const now = performance.now();
     if (now - wheelTime > quietPeriod) {
       wheelDistance = 0;
-      wheelMode = findScroller(event.target, direction) ? "scroll" : "scene";
+      wheelMode = "scene";
+      wheelZone = event.currentTarget;
     }
     wheelTime = now;
-    if (transition || dragPointer !== null) wheelMode = "used";
-    if (wheelMode === "scroll") return;
+    if (transition || dragPointer !== null || wheelZone !== event.currentTarget) wheelMode = "used";
     event.preventDefault();
     if (wheelMode !== "scene") return;
     const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
@@ -155,30 +187,31 @@ export function setupScenes(mount) {
     if (Math.abs(wheelDistance) < 52) return;
     wheelMode = "used";
     step(Math.sign(wheelDistance), false);
-  }, {passive:false});
+  }
+  for (const region of [intro, railJump, jump]) region.addEventListener("wheel", onSceneWheel, {passive:false});
 
   document.addEventListener("keydown", event => {
-    const direction = {PageDown:1, ArrowDown:1, PageUp:-1, ArrowUp:-1}[event.key];
-    if (!direction || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.target.closest(editable)) return;
-    const scroller = findScroller(event.target, direction) || findScroller(sections.get(current), direction);
+    const target = event.target;
+    const inJump = jump.contains(target) || target === railJump;
+    const inIntro = current === "intro" && (target === body || intro.contains(target));
+    if ((!inJump && !inIntro) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || blocksNavigation(target)) return;
+    const direction = {PageDown:1, ArrowDown:1, PageUp:-1, ArrowUp:-1}[event.key] ||
+      (inJump && {ArrowRight:1, ArrowLeft:-1}[event.key]);
+    if (!direction) return;
     event.preventDefault();
-    if (scroller && !transition && dragPointer === null) {
-      const distance = event.key.startsWith("Page") ? scroller.clientHeight * .87 : 48;
-      scroller.scrollBy(0, direction * distance);
-    } else if (!event.repeat) step(direction, true);
+    if (!event.repeat) step(direction, !inJump);
   });
 
-  document.addEventListener("touchstart", event => {
+  intro.addEventListener("touchstart", event => {
     const finger = event.touches[0];
-    if (event.touches.length !== 1 || event.target.closest(`${pieces}, ${editable}`) || transition) {
+    if (event.touches.length !== 1 || event.target.closest(`${pieces}, button, a`) || blocksNavigation(event.target) || transition) {
       touch = null;
       return;
     }
-    touch = {id:finger.identifier, x:finger.clientX, y:finger.clientY,
-      canScrollUp:!!findScroller(event.target, -1), canScrollDown:!!findScroller(event.target, 1)};
+    touch = {id:finger.identifier, x:finger.clientX, y:finger.clientY};
   }, {passive:true});
-  document.addEventListener("touchcancel", () => { touch = null; }, {passive:true});
-  document.addEventListener("touchend", event => {
+  intro.addEventListener("touchcancel", () => { touch = null; }, {passive:true});
+  intro.addEventListener("touchend", event => {
     const start = touch;
     touch = null;
     if (!start || event.touches.length) return;
@@ -186,7 +219,6 @@ export function setupScenes(mount) {
     if (!finger) return;
     const dy = start.y - finger.clientY;
     if (Math.abs(dy) < 64 || Math.abs(dy) <= Math.abs(start.x - finger.clientX) * 1.3) return;
-    if (dy > 0 ? start.canScrollDown : start.canScrollUp) return;
     step(Math.sign(dy), false);
   }, {passive:true});
 

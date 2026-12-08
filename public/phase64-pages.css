@@ -287,3 +287,29 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
   .phase64-shell .idea-search { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr); }
   .phase64-shell .idea-search .actions { grid-column: 1 / -1; }
 }
+
+@media screen {
+  html[data-radar-workspace] .phase64-shell .layout {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .phase64-shell .workspace {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .phase64-shell #content {
+    width: 100%;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
+@media screen and (max-width: 700px) {
+  html[data-radar-workspace] .phase64-shell .layout { grid-template-rows: auto minmax(0, 1fr); }
+}

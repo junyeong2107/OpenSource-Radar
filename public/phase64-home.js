@@ -15,10 +15,8 @@ async function mountScene(name) {
   mounts.add(name);
   try {
     if(name==="workspace") await mountWorkspace(section);
-    else {
-      const {mountDiscovery,mountResearch}=await import("/phase64-lab.js");
-      await (name==="discovery"?mountDiscovery:mountResearch)(section);
-    }
+    else if(name==="discovery") (await import("/phase64-lab.js")).mountDiscovery(section);
+    else (await import("/phase64-research.js")).mountResearch(section);
   } catch {
     mounts.delete(name);
     section.innerHTML='<p>작업 영역을 불러오지 못했습니다. <button type="button" class="front-button">다시 시도</button></p>';

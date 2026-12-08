@@ -39,10 +39,12 @@ async function show(page, name, selector) {
   await page.locator(selector).first().waitFor();
 }
 
-async function measure(context) {
+async function measure(context, target = base, baseline = false) {
   const page = await context.newPage();
-  await page.goto(base + '/#research');
+  const start = performance.now();
+  await page.goto(target + '/#research',{timeout:12000});
   await show(page, 'research', scenes[2][1]);
+  const initialGraphMs = performance.now() - start;
   const session = await context.newCDPSession(page);
   await session.send('Performance.enable');
   const metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(({name,value}) => [name,value]));
@@ -64,8 +66,115 @@ async function measure(context) {
   }));
   assert.ok(sample?.frames, 'Browser did not return frame timing samples');
   const after = await metrics();
+  let interactions;
+  if (baseline) await page.screenshot({path:join(output,'desktop-research-before-0643.png')});
+  else {
+    const diagram = page.locator('[data-research-type]');
+    const manipulationStart = performance.now();
+    await diagram.selectOption('relationships');
+    await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+    const switchGraphMs = performance.now() - manipulationStart;
+    for (let i=0;i<16;i++) await diagram.selectOption(i%2?'relationships':'flow');
+    const soak = await metrics();
+    interactions={switchGraphMs, jsHeapAfter16SwitchesMiB:soak.JSHeapUsedSize/1048576};
+  }
   await page.close();
-  return {...sample, fps:sample.frames/sample.seconds, mainThreadPercent:100*(after.TaskDuration-before.TaskDuration)/sample.seconds, jsHeapMiB:after.JSHeapUsedSize/1048576};
+  return {...sample, fps:sample.frames/sample.seconds, mainThreadPercent:100*(after.TaskDuration-before.TaskDuration)/sample.seconds, jsHeapMiB:after.JSHeapUsedSize/1048576, initialGraphMs, ...interactions};
+}
+
+async function verifyGraphs(page, profile) {
+  const type=page.locator('[data-research-type]');
+  for(const view of ['flow','relationships','combination','application']) {
+    await type.selectOption(view);
+    await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+    const nodes=page.locator('[data-graph-node]');
+    assert.ok(await nodes.count()>=3);
+    assert.ok(await page.locator('.lab-wire-base').first().evaluate(path=>path.getTotalLength())>15);
+    const overlap=await nodes.evaluateAll(all=>all.some((node,i)=>{
+      const a=node.getBoundingClientRect();
+      return all.slice(i+1).some(other=>{const b=other.getBoundingClientRect();return Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;});
+    }));
+    assert.equal(overlap,false,`${view} node overlap`);
+    if(view==='relationships') await page.waitForFunction(()=>[...document.querySelectorAll('[data-lab-wire-directed] .lab-wire-pulse')].some(path=>getComputedStyle(path).animationName!=='none'));
+    else assert.equal(await page.locator('.lab-wire-base[marker-end]').count(),0,`${view} may not infer direction`);
+    await page.locator('[data-graph-viewport]').scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>{
+      const layer=document.querySelector('.graph-wires');
+      return layer&&Number(getComputedStyle(layer).opacity)>.93;
+    });
+    await page.screenshot({path:join(output,`${profile}-graph-${view}.png`)});
+  }
+  await type.selectOption('relationships');
+  const node=page.locator('[data-graph-node]').first();
+  await node.focus(); await page.keyboard.press('Enter');
+  await page.locator('.research-inspector-body').getByText('선택한 노드',{exact:true}).waitFor();
+  const edge=page.locator('[data-graph-edge]').first();
+  await edge.focus();await page.keyboard.press('Enter');
+  await page.locator('.research-inspector-body').getByText('선택한 연결',{exact:true}).waitFor();
+  for(const command of ['zoom-in','pan','fit','reset']) await page.locator(`[data-graph-command="${command}"]`).click();
+  const search=page.locator('.research-filters input[name=query]');
+  await search.fill('존재할수없는검수질의');
+  await page.getByText('조건에 맞는 기술 관계가 없습니다.').waitFor();
+  await search.fill('');
+  await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+  await page.locator('[data-lab-mode=board]').click(); await page.locator('.lab-board').waitFor();
+  await page.locator('[data-lab-mode=list]').click(); await page.locator('.lab-research-list').waitFor();
+  await page.locator('[data-lab-mode=flow]').click(); await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+}
+
+async function verifyLargeCatalog(context) {
+  const page=await context.newPage();
+  const fixture=await (await fetch(base+'/api/relations?view=research')).json();
+  const copies=Array.from({length:72},(_,index)=>({...fixture.items[index%fixture.items.length],
+    title:`합성 페이지 검수 ${String(index).padStart(3,'0')}`,
+    ...(index===71?{directionKnown:false,sourceId:null,targetId:null}:{}),
+  }));
+  let first=true, last=0;
+  await page.route(url=>url.pathname==='/api/relations',route=>{
+    if(first){first=false;return route.fulfill({status:503,body:'Synthetic recovery test'});}
+    const query=new URL(route.request().url()).searchParams;
+    const count=Number(query.get('limit')??50), pageNumber=Number(query.get('relationPage')??1);
+    last=Math.max(last,pageNumber);
+    return route.fulfill({json:{...fixture,page:pageNumber,total:copies.length,hasNext:pageNumber*count<copies.length,items:copies.slice((pageNumber-1)*count,pageNumber*count)}});
+  });
+  await page.goto(base+'/#research');
+  await page.locator('[data-research-retry]').click();
+  await page.locator('.lab-status').filter({hasText:'전체 72건'}).waitFor();
+  assert.ok(last>=2);
+  await page.locator('.research-filters input').fill('합성 페이지 검수 071');
+  await page.locator('.lab-status').filter({hasText:'일치 1건'}).waitFor();
+  await page.locator('[data-research-type]').selectOption('relationships');
+  await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+  assert.equal(await page.locator('.lab-wire-base[marker-end]').count(),0);
+  await page.close();
+  return {syntheticRelations:copies.length,pages:last,apiRetry:true,lastPageSearch:true,undirectedRelation:true};
+}
+
+async function verifyScroll(page) {
+  const workspace=page.locator('#workspace');
+  await workspace.evaluate(view=>{
+    const spacer=document.createElement('div');spacer.style.height='1600px';spacer.setAttribute('aria-hidden','true');view.append(spacer);
+  });
+  const {x,y,width,height}=await workspace.boundingBox();
+  await page.mouse.move(x+width*.53,y+height*.6);
+  await page.mouse.wheel(0,680);
+  await page.waitForFunction(()=>document.querySelector('#workspace').scrollTop>300);
+  const saved=await workspace.evaluate(el=>el.scrollTop);
+  await workspace.evaluate(el=>el.scrollTop=0);
+  await page.mouse.wheel(0,-800);
+  await page.waitForTimeout(280);
+  assert.equal(await page.locator('body').getAttribute('data-scene'),'workspace');
+  await workspace.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await page.mouse.wheel(0,800);
+  await page.waitForTimeout(280);
+  assert.equal(await page.locator('body').getAttribute('data-scene'),'workspace');
+  await workspace.evaluate((el,value)=>el.scrollTop=value,saved);
+  const nav=page.locator('.scene-jump');
+  await nav.locator('[data-scene-select=research]').click();
+  await show(page,'research',scenes[2][1]);
+  await nav.locator('[data-scene-select=workspace]').click();
+  await show(page,'workspace',scenes[3][1]);
+  assert.ok(Math.abs((await workspace.evaluate(el=>el.scrollTop))-saved)<4);
 }
 
 try {
@@ -81,13 +190,9 @@ try {
         if (name!=='intro') await page.locator(name==='discovery'?'.phase64-actions a':`.workspace-rail [data-section="${name}"]`).click();
         await show(page, name, ready);
         await page.screenshot({path:join(output,`${profile}-${name}.png`)});
-        if (name==='research') {
-          await page.locator('.lab-wires').waitFor();
-          assert.ok(await page.locator('.lab-wire-base').first().evaluate(path=>path.getTotalLength())>15);
-          await page.waitForFunction(()=>[...document.querySelectorAll('.lab-wire-pulse')].some(node=>getComputedStyle(node).animationName!=='none'));
-          await page.locator('[data-lab-stage][aria-pressed="false"]').first().click();
-        }
+        if (name==='research') await verifyGraphs(page,profile);
       }
+      if(profile==='desktop') await verifyScroll(page);
       await page.goBack();
       await show(page, 'research', scenes[2][1]);
       assert.deepEqual(errors,[]);
@@ -100,8 +205,18 @@ try {
     }
   }
   const performanceContext = await browser.newContext({viewport:{width:1440,height:900}});
-  try { results.performance = await measure(performanceContext); }
+  try { results.performance = await measure(performanceContext); results.catalog=await verifyLargeCatalog(performanceContext); }
   finally { await performanceContext.close(); }
+  const baselineUrl=process.env.RADAR_REVIEW_BASELINE;
+  if (baselineUrl) {
+    const context=await browser.newContext({viewport:{width:1440,height:900}});
+    try {
+      const response=await fetch(baselineUrl,{signal:AbortSignal.timeout(6000)});
+      assert.equal(response.headers.get('x-radar-review-commit'),'3f59376e25d2f75af41af90fb895281bc9fdd856');
+      results.baseline0643={target:baselineUrl, ...await measure(context,new URL(baselineUrl).origin,true)};
+    } catch (error) { results.baseline0643={target:baselineUrl,error:error.message}; }
+    finally { await context.close(); }
+  }
   results.passed = true;
 } finally {
   await browser.close();

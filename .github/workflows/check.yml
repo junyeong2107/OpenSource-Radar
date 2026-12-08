@@ -50,6 +50,7 @@ jobs:
       - name: Verify isolated Preview and record evidence
         env:
           RADAR_REVIEW_CHANNEL: ci-chromium
+          RADAR_REVIEW_BASELINE: https://23d49e58-opensource-radar-design-review.junyeong2107-radar-review.workers.dev
         shell: bash
         run: |
           node scripts/preview/serve-ci.mjs > "$RUNNER_TEMP/radar-preview.log" 2>&1 &
