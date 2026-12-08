@@ -142,6 +142,11 @@ async function verifyGraphs(page, profile) {
       return all.slice(i+1).some(other=>{const b=other.getBoundingClientRect();return Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;});
     }));
     assert.equal(overlap,false,`${view} node overlap`);
+    const headingsFit=await nodes.evaluateAll(all=>all.every(node=>{
+      const heading=node.querySelector('strong').getBoundingClientRect();
+      return heading.bottom<=node.getBoundingClientRect().bottom-3;
+    }));
+    assert.ok(headingsFit,`${view} titles should stay inside their nodes`);
     if(view==='relationships') await page.waitForFunction(()=>[...document.querySelectorAll('[data-lab-wire-directed] .lab-wire-pulse')].some(path=>getComputedStyle(path).animationName!=='none'));
     else assert.equal(await page.locator('.lab-wire-base[marker-end]').count(),0,`${view} may not infer direction`);
     await page.locator('[data-graph-viewport]').scrollIntoViewIfNeeded();
