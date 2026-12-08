@@ -37,7 +37,7 @@ export function mountResearch(root) {
   const selectedFilters=()=>Object.fromEntries([...filters.querySelectorAll('[name]')].map(input=>[input.name,input.value]));
   let projects=new Map(), records=[], filtered=[], preferred='', relation, supplemental;
   let mode='flow', graphType='flow', selectedItem, limit=sliceSize, complete=false, loading=false, failure=false;
-  let detailsOpen=true, detailsRequest, disposeGraph, currentGraph;
+  let detailsOpen=true, detailsRequest, graph, currentGraph;
 
   function project(id) { return supplemental?.projects?.get(id) ?? projects.get(id) ?? {id}; }
   function byRelation(item) { return relationEndpoints(item).map(id=>project(id)); }
@@ -109,11 +109,18 @@ export function mountResearch(root) {
     const fullProjects=new Map([...projects,...(supplemental?.projects??[])]);
     const model=buildGraph(graphType,relation,fullProjects,supplemental??{});
     const signatures=JSON.stringify(model);
+    const graphKey=`${graphType}:${relationKey(relation)}`;
     if (currentGraph?.signature!==signatures) {
       const graphRoot=panel.querySelector('[data-research-graph]');
       const focused=graphRoot.contains(document.activeElement)?document.activeElement.dataset:null;
-      disposeGraph?.();
-      currentGraph={...model,signature:signatures};
+      if (currentGraph?.key===graphKey && graphRoot.querySelector('[data-graph-dragging]')) {
+        const viewport=graphRoot.querySelector('[data-graph-viewport]');
+        viewport.addEventListener('lostpointercapture',render,{once:true});
+        return;
+      }
+      const viewState=currentGraph?.key===graphKey?graph?.snapshot():undefined;
+      graph?.dispose();
+      currentGraph={...model,signature:signatures,key:graphKey};
       if (selectedItem?.node) {
         const node=model.nodes.find(point=>point.id===selectedItem.node.id);
         selectedItem=node?{node}:undefined;
@@ -122,13 +129,14 @@ export function mountResearch(root) {
         const edge=model.edges.find(wire=>wire.id===selectedItem.edge.id);
         selectedItem=edge?{edge}:undefined;
       }
-      disposeGraph=renderGraph(graphRoot,model,item=>{
+      graph=renderGraph(graphRoot,model,item=>{
         selectedItem=item;
         renderInspector();
-      },selectedItem);
-      if (focused?.graphNode||focused?.graphEdge) {
-        [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge]')].find(element=>
-          focused.graphNode?element.dataset.graphNode===focused.graphNode:element.dataset.graphEdge===focused.graphEdge
+      },selectedItem,viewState);
+      const focusKey=['graphNode','graphEdge','graphCommand','graphViewport'].find(key=>focused?.[key]!==undefined);
+      if (focusKey) {
+        [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge],[data-graph-command],[data-graph-viewport]')].find(element=>
+          element.dataset[focusKey]===focused[focusKey]
         )?.focus({preventScroll:true});
       }
     }
@@ -142,8 +150,8 @@ export function mountResearch(root) {
     status.textContent=loading?`관계 ${records.length}건 불러오는 중`:`일치 ${filtered.length}건 · 전체 ${records.length}건${complete?'':' · 일부 자료'}`;
     root.querySelector('[data-research-partial-retry]').hidden=!failure||!records.length;
     if (mode==='flow'&&relation) { renderDiagram(); return; }
-    disposeGraph?.();
-    disposeGraph=undefined;
+    graph?.dispose();
+    graph=undefined;
     currentGraph=undefined;
     if (!filtered.length) {
       panel.innerHTML=`<p class="lab-state">${loading?'연구 자료를 불러오는 중입니다.':failure?'자료를 불러오지 못했습니다.':'조건에 맞는 기술 관계가 없습니다.'}${failure?' <button type="button" data-research-retry>다시 시도</button>':''}</p>`;

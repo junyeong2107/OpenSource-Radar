@@ -112,7 +112,28 @@ async function verifyGraphs(page, profile) {
   const edge=page.locator('[data-graph-edge]').first();
   await edge.press('Enter');
   await page.locator('.research-inspector-body').getByText('선택한 연결',{exact:true}).waitFor();
-  for(const command of ['zoom-in','pan','fit','reset']) await page.locator(`[data-graph-command="${command}"]`).click();
+  await page.locator('[data-graph-command=zoom-in]').click();
+  await page.locator('[data-graph-command=pan]').click();
+  if (profile==='desktop') {
+    const viewport=page.locator('.lab-canvas[data-lab-drawn]');
+    await viewport.scrollIntoViewIfNeeded();
+    const {x,y}=await viewport.boundingBox();
+    const world=viewport.locator('.graph-world');
+    const before=await world.evaluate(el=>el.style.transform);
+    await page.mouse.move(x+9,y+16);
+    await page.mouse.down();
+    await page.mouse.move(x+43,y+48,{steps:8});
+    await page.mouse.up();
+    await page.waitForFunction(initial=>document.querySelector('.graph-world').style.transform!==initial,before,{timeout:5000});
+    const beforeZoom=await world.evaluate(el=>el.style.transform);
+    await page.keyboard.down('Control');
+    try {
+      await page.mouse.wheel(0,-120);
+      await page.waitForFunction(initial=>document.querySelector('.graph-world').style.transform!==initial,beforeZoom,{timeout:5000});
+    } finally { await page.keyboard.up('Control'); }
+    assert.equal(await page.locator('body').getAttribute('data-scene'),'research');
+  }
+  for(const command of ['fit','reset']) await page.locator(`[data-graph-command="${command}"]`).click();
   const search=page.locator('.research-filters input[name=query]');
   await search.fill('존재할수없는검수질의');
   await page.getByText('조건에 맞는 기술 관계가 없습니다.').waitFor();

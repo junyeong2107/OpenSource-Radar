@@ -118,7 +118,7 @@ function nodeMarkup(node,index) {
   </button>`;
 }
 
-export function renderGraph(root, model, onSelect, initialSelection) {
+export function renderGraph(root, model, onSelect, initialSelection, viewState) {
   const nodeMap = new Map(model.nodes.map(node => [String(node.id),node]));
   const edges = model.edges.filter(edge => String(edge.from) !== String(edge.to) &&
     nodeMap.has(String(edge.from)) && nodeMap.has(String(edge.to)));
@@ -171,7 +171,10 @@ export function renderGraph(root, model, onSelect, initialSelection) {
   const listeners = new AbortController();
   const add = (target,event,handler,options={})=>target.addEventListener(event, handler, {...options,signal:listeners.signal});
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let view, width, height, fittedScale=1, scale=1, x=0, y=0, resizeFrame=0, inView=true, pan=false, drag;
+  let view, width, height, fittedScale=1, scale=1, x=0, y=0, resizeFrame=0, inView=true, pan=Boolean(viewState?.pan), drag;
+  const panButton=panel.querySelector('[data-graph-command="pan"]');
+  panButton.setAttribute('aria-pressed',String(pan));
+  viewport.toggleAttribute('data-graph-pan',pan);
 
   function applyTransform() {
     world.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
@@ -224,6 +227,11 @@ export function renderGraph(root, model, onSelect, initialSelection) {
       }
     });
     fit();
+    if (viewState?.width===width) {
+      ({x,y,scale}=viewState);
+      applyTransform();
+    }
+    viewState=undefined;
     viewport.setAttribute("data-lab-drawn","");
   }
 
@@ -323,8 +331,11 @@ export function renderGraph(root, model, onSelect, initialSelection) {
   else if (first) select(undefined,first,true);
   else if (nodes.length) select(nodes[0],undefined,true);
 
-  return ()=>{
-    listeners.abort();resize.disconnect();visibility.disconnect();
-    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+  return {
+    snapshot:()=>({x,y,scale,width,pan}),
+    dispose(){
+      listeners.abort();resize.disconnect();visibility.disconnect();
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    },
   };
 }
