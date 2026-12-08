@@ -28,7 +28,7 @@
   font-weight: 760;
   text-wrap: balance;
 }
-.phase64-copy p { margin: 16px 0 22px; max-width: 30ch; font-size: clamp(14px, 1.2vw, 17px); font-weight: 600; line-height: 1.55; }
+.phase64-copy p { margin: 16px 0 22px; max-width: 30ch; font-size: clamp(14px, 1.2vw, 17px); font-weight: 600; line-height: 1.55; word-break: keep-all; }
 .phase64-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .phase64-actions a, .phase64-actions button, .phase64-panel button {
   display: inline-flex;

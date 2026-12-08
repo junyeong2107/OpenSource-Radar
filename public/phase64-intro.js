@@ -1,5 +1,7 @@
 ﻿const palette = ['#101219', '#1c202b', '#353b51', '#55516f', '#77738f', '#96a5ac', '#c4c2cd', '#e0dcd3'];
 const rgb = palette.map(color => [1, 3, 5].map(index => parseInt(color.slice(index, index + 2), 16)));
+const sandTint = [1, -3, 10];
+const waterTint = [1, 4, 12];
 const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 const mix = (a, b, amount) => a + (b - a) * amount;
 const smooth = value => value * value * (3 - 2 * value);
@@ -131,8 +133,9 @@ function renderGround(ctx, layout) {
       }
       const index = (y * width + x) * 4;
       const level = Math.round(clamp(amount) * 7) / 7;
+      const tint = edge < 0 ? sandTint : waterTint;
       for (let channel = 0; channel < 3; channel++) {
-        image.data[index + channel] = mix(rgb[dark][channel], rgb[light][channel], level);
+        image.data[index + channel] = mix(rgb[dark][channel], rgb[light][channel], level) + tint[channel];
       }
       image.data[index + 3] = 255;
     }
@@ -198,8 +201,8 @@ function succulent(ctx, x, y, scale) {
 function renderLand(ctx, layout) {
   const { width, height, mobile } = layout;
   const palmSites = mobile
-    ? [[.98,80,.94,-1],[.02,39,.93,1],[.65,119,.64,1],[.95,18,.71,-1]]
-    : [[.014,24,1.1,1],[.49,12,.96,1],[.58,105,.77,1],[.73,98,1.12,-1],[.98,63,.99,-1],[.96,129,.81,1]];
+    ? [[.98,80,.94,-1],[.02,39,.93,1],[.88,115,.64,1],[.95,18,.71,-1]]
+    : [[.014,24,1.1,1],[.43,10,.86,1],[.58,105,.77,1],[.73,98,1.12,-1],[.98,63,.99,-1],[.96,129,.81,1]];
   for (let index = 0; index < width * height / 190; index++) {
     const x = Math.floor(hash(index, 415) * width);
     const y = Math.floor(hash(index, 5641) * shore(layout, x));
