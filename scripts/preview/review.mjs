@@ -8,7 +8,13 @@ const expected = process.env.RADAR_REVIEW_COMMIT ?? process.env.GITHUB_SHA;
 const output = process.env.RADAR_REVIEW_DIR ?? 'dist/review-artifacts';
 await mkdir(output, {recursive: true});
 const results = {target: base, commit: null, profiles: {}, passed: false};
-const browser = await chromium.launch({channel: process.env.RADAR_REVIEW_CHANNEL || undefined});
+const channel = process.env.RADAR_REVIEW_CHANNEL;
+let launchOptions = {channel:channel || undefined};
+if (channel === 'ci-chromium') {
+  const {default:shell} = await import('@sparticuz/chromium');
+  launchOptions = {executablePath:await shell.executablePath(), args:shell.args};
+}
+const browser = await chromium.launch(launchOptions);
 const scenes = [['intro','.phase64-scene'], ['discovery','.lab-table'], ['research','.lab-canvas[data-lab-drawn]'], ['workspace','.phase-file']];
 
 async function assertPublic() {

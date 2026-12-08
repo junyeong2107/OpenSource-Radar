@@ -1,5 +1,6 @@
 {
   "name": "radar-design-review",
   "private": true,
-  "dependencies": {"playwright": "1.57.0"}
+  "dependencies": {"playwright": "1.57.0"},
+  "optionalDependencies": {"@sparticuz/chromium": "143.0.4"}
 }

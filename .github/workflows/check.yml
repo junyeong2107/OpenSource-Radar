@@ -31,10 +31,17 @@ jobs:
           node-version: '24'
       - run: npm run build && node scripts/preview/prepare.mjs --local
       - run: npm ci --prefix scripts/preview
-      - run: google-chrome --version && npm exec --prefix scripts/preview -- playwright install ffmpeg
+      - name: Connect the runner video encoder
+        shell: bash
+        run: |
+          ffmpeg_path=$(command -v ffmpeg)
+          ffmpeg_revision=$(node -p 'require("./scripts/preview/node_modules/playwright-core/browsers.json").browsers.find(browser => browser.name === "ffmpeg").revision')
+          cache="$HOME/.cache/ms-playwright/ffmpeg-$ffmpeg_revision"
+          mkdir -p "$cache"
+          ln -sf "$ffmpeg_path" "$cache/ffmpeg-linux"
       - name: Verify isolated Preview and record evidence
         env:
-          RADAR_REVIEW_CHANNEL: chrome
+          RADAR_REVIEW_CHANNEL: ci-chromium
         shell: bash
         run: |
           config=dist/review-worker/wrangler.local.json
