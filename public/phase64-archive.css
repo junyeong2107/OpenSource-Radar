@@ -1,5 +1,4 @@
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-app {
-  grid-template-columns: var(--workspace-rail-width) minmax(0, 1fr);
   background: #171824;
 }
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail {
@@ -9,7 +8,7 @@
 }
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .rail-brand {
   min-height: 60px; padding: 6px 8px 16px; margin-bottom: 11px;
-  font-size: clamp(14px,1.2vw,20px); letter-spacing: -.04em;
+  font-size: clamp(14px,1.1vw,16px); letter-spacing: -.035em;
 }
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail a:not(.rail-brand) {
   min-height: 43px; padding-inline: 13px; font-size: clamp(13px,1vw,16px);
@@ -22,23 +21,8 @@
   border-top: 1px solid #38394a; margin-top: 15px; padding-top: 13px;
 }
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .rail-management { border-top: 1px solid #38394a; padding-top: 9px; }
-.front-search-icon { display: none; }
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-toolbar {
-  min-height: var(--workspace-toolbar-height); padding-inline: var(--workspace-gutter);
   background: linear-gradient(110deg,#1e1f2e,#191a27); border-color: #424053;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-location { display: none; }
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-toolbar form {
-  position: relative; width: min(100%, 620px); padding: 4px;
-  background: #282936; border: 1px solid #555367; border-radius: 9px;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-toolbar input {
-  padding-left: 40px; background: transparent; border-color: transparent;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-toolbar button { background: #373449; }
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-search-icon {
-  display: block; position: absolute; left: 14px; inset-block-start: 12px; pointer-events: none;
-  width: 20px; height: 20px; fill: none; stroke: #bdafcf; stroke-width: 1.6;
 }
 .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-view { padding-inline: var(--workspace-gutter); }
 .radar-front #workspace { background: radial-gradient(ellipse at 72% 9%,#25213780,transparent 47%),linear-gradient(145deg,#14151f,#1b1c2b); }
@@ -85,9 +69,9 @@
 }
 @media (max-width: 700px) {
   .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-app { grid-template-columns: minmax(0,1fr); }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) :is(.front-view,.front-toolbar) { padding-inline: 12px; }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-toolbar { min-height: 57px; }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail { padding: 6px 9px; }
+  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-view { padding-inline: 12px; }
+  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail { padding: 7px 9px; }
+  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail a:not(.rail-brand) { min-height: 44px; }
   .radar-front:is([data-scene="research"],[data-scene="workspace"]) .rail-management { border: 0; padding: 0; }
   #workspace .archive-heading { align-items: flex-start; }
   .archive-radar { right: 0; top: -14px; opacity: .45; }

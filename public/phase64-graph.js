@@ -16,10 +16,11 @@ const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&
 const distance = (x,y) => Math.hypot(x,y);
 const clamp = (value,min,max) => Math.min(max, Math.max(min,value));
 const size = {minNode:136, maxNode:206, height:90, columnGap:86, rowGap:64, margin:33};
+const chapterHeading = 34;
 const hasDirection = edge => edge.directed === true && edge.kind !== "proposal" && edge.status !== "proposed";
 let graphs = 0;
 
-function arrange(nodes, viewportWidth) {
+function arrange(nodes, viewportWidth, chapterNames) {
   const ordered = [...nodes].sort((a,b) => (a.column ?? 0)-(b.column ?? 0) || (a.row ?? 0)-(b.row ?? 0));
   const groups = new Map();
   for (const node of ordered) {
@@ -28,6 +29,7 @@ function arrange(nodes, viewportWidth) {
     groups.get(column).push(node);
   }
   const positions = new Map();
+  const chapters = [];
   const columns = Math.max(1, groups.size);
   const fixedWidth = size.margin*2+(columns-1)*size.columnGap;
   const nodeWidth = Math.min(size.maxNode, Math.floor((viewportWidth-fixedWidth)/columns));
@@ -35,23 +37,33 @@ function arrange(nodes, viewportWidth) {
     const width = Math.min(viewportWidth, 440);
     const margin = 30;
     let y = 20;
-    ordered.forEach((node,index) => {
-      positions.set(node.id, {x:margin, y, w:width-margin*2, h:size.height, index});
-      y += size.height+size.rowGap;
-      if (index < ordered.length-1 && node.column !== ordered[index+1].column) y += 18;
-    });
-    return {stacked:true, positions, width, height:Math.max(222, y-size.rowGap+20)};
+    let index = 0;
+    for (const [column,group] of groups) {
+      const title = chapterNames[column];
+      const top = y;
+      if (title) y += chapterHeading;
+      for (const node of group) {
+        positions.set(node.id, {x:margin, y, w:width-margin*2, h:size.height, index:index++});
+        y += size.height+size.rowGap;
+      }
+      if (title) chapters.push({column,x:margin-8,y:top-8,w:width-(margin-8)*2,h:y-size.rowGap-top+16});
+      y += 18;
+    }
+    return {stacked:true, positions, chapters, width, height:Math.max(222, y-size.rowGap+2)};
   }
   const rows = Math.max(1, ...ordered.map(node => (node.row ?? 0)+1));
   const width = fixedWidth+columns*nodeWidth;
-  const height = Math.max(350, size.margin*2+rows*size.height+(rows-1)*size.rowGap);
-  [...groups.values()].forEach((group,col) => {
+  const header = chapterNames.length ? chapterHeading : 0;
+  const height = Math.max(350, size.margin*2+rows*size.height+(rows-1)*size.rowGap+header);
+  [...groups].forEach(([column,group],col) => {
+    const x = size.margin+col*(nodeWidth+size.columnGap);
+    if (chapterNames[column]) chapters.push({column,x:x-9,y:size.margin-10,w:nodeWidth+18,h:height-size.margin*2+20});
     group.forEach((node,row) => positions.set(node.id,{
-      x:size.margin+col*(nodeWidth+size.columnGap), y:size.margin+(node.row ?? row)*(size.height+size.rowGap),
+      x, y:size.margin+header+(node.row ?? row)*(size.height+size.rowGap),
       w:nodeWidth, h:size.height,
     }));
   });
-  return {stacked:false, positions, width, height};
+  return {stacked:false, positions, chapters, width, height};
 }
 
 function route(layout, from, to, index, parallel) {
@@ -98,6 +110,28 @@ function route(layout, from, to, index, parallel) {
   return {path:`M ${x1} ${y1} H ${xOut} V ${track} H ${xIn} V ${y2} H ${x2}`,from:[x1,y1],to:[x2,y2],label:[(xOut+xIn)/2,track]};
 }
 
+function wireLabel(caption) {
+  const widthOf = value => Array.from(value).reduce((width,character) =>
+    width+(character===" "?4:/[\x00-\x7f]/.test(character)?7:11.5),0);
+  const maxTextWidth = 72;
+  if (widthOf(caption)<=maxTextWidth) return {lines:[caption],width:Math.ceil(widthOf(caption)+12),height:20};
+  const chars = Array.from(caption);
+  let split = chars.findIndex((_,index)=>widthOf(chars.slice(0,index+1).join(""))>maxTextWidth);
+  const wordBreak = chars.slice(0,split+1).lastIndexOf(" ");
+  if (wordBreak>=2 && widthOf(chars.slice(wordBreak+1).join(""))<=maxTextWidth) split=wordBreak;
+  const first = chars.slice(0,split).join("").trimEnd();
+  let second = chars.slice(split).join("").trimStart();
+  if (widthOf(second)>maxTextWidth) {
+    let end = "";
+    for (const char of second) {
+      if (widthOf(end+char+"…")>maxTextWidth) break;
+      end += char;
+    }
+    second = end.trimEnd()+"…";
+  }
+  return {lines:[first,second],width:Math.ceil(Math.max(widthOf(first),widthOf(second))+12),height:35};
+}
+
 function wireMarkup(edge, marker, index) {
   const definition = edgeTypes[edge.kind] ?? edgeTypes.relation;
   const status = states[edge.status] ?? (edge.kind === "proposal" ? states.proposed : "");
@@ -105,18 +139,7 @@ function wireMarkup(edge, marker, index) {
   const badge = `${caption}${status ? ` · ${status}` : ""}`;
   const directed = hasDirection(edge);
   const title = `${badge} · ${directed ? "기록된 방향" : "방향 미기록"}`;
-  let shortened = "";
-  let labelWidth = 15;
-  for (const char of caption) {
-    const charWidth = char === " " ? 4 : /[\x00-\x7f]/.test(char) ? 7 : 11.5;
-    if (labelWidth+charWidth > 76) {
-      shortened += "…";
-      labelWidth += 11;
-      break;
-    }
-    shortened += char;
-    labelWidth += charWidth;
-  }
+  const label = wireLabel(caption);
   return `<g class="graph-edge" data-graph-edge="${escape(edge.id)}" data-lab-wire="${index}" data-edge-kind="${definition[1]}"
     data-edge-status="${escape(edge.status ?? "")}" ${directed ? "data-lab-wire-directed" : ""} role="button" tabindex="0"
     aria-label="${escape(title)}" aria-pressed="false" style="--graph-edge-delay:${Math.min(index,8)*24}ms">
@@ -125,10 +148,10 @@ function wireMarkup(edge, marker, index) {
     <path class="lab-wire-base" ${directed ? `marker-end="url(#${marker})"` : ""}/>
     <circle class="graph-port graph-start" r="3"/><circle class="graph-port graph-end" r="3"/>
     ${directed ? '<path class="lab-wire-pulse" pathLength="100"/>' : ""}
-    <g class="graph-wire-label" aria-hidden="true" data-label-width="${labelWidth}">
+    <g class="graph-wire-label" aria-hidden="true" data-label-width="${label.width}" data-label-height="${label.height}">
       <line class="graph-label-leader" stroke="currentColor"/>
-      <rect x="${-labelWidth/2}" y="-10" width="${labelWidth}" height="20" rx="4"/>
-      <text y="4" text-anchor="middle">${escape(shortened)}</text></g>
+      <rect x="${-label.width/2}" y="${-label.height/2}" width="${label.width}" height="${label.height}" rx="4"/>
+      <text text-anchor="middle">${label.lines.map((line,index)=>`<tspan x="0" y="${label.lines.length===1?4:15*index-4}">${escape(line)}</tspan>`).join("")}</text></g>
   </g>`;
 }
 
@@ -165,6 +188,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     </div>
     <div class="lab-canvas graph-viewport" data-graph-viewport data-graph-gesture ${viewState ? 'data-graph-refresh' : ''} tabindex="0" role="region" aria-label="다이어그램. 확대와 화면 이동은 도구를 사용하세요." aria-describedby="${marker}-hint">
       <div class="graph-world">
+        ${(model.chapters??[]).map((title,column)=>`<div class="graph-chapter" data-graph-chapter="${column}"><h4>${escape(title)}</h4></div>`).join("")}
         <svg class="lab-wires graph-wires" aria-label="기술 연결선" xmlns="http://www.w3.org/2000/svg">
           <defs><marker id="${marker}" markerWidth="14" markerHeight="14" refX="13" refY="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M 1 1 L 11 7 L 1 13 L 3.5 7 Z" fill="#e4d5f4"/></marker></defs>
           ${edges.map((edge,index)=>wireMarkup(edge,marker,index)).join("")}
@@ -188,6 +212,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const svg = panel.querySelector(".graph-wires");
   const output = panel.querySelector(".graph-zoom");
   const nodeElements = new Map([...world.querySelectorAll("[data-graph-node]")].map(item=>[item.dataset.graphNode,item]));
+  const chapterElements = [...world.querySelectorAll("[data-graph-chapter]")];
   const wires = new Map([...svg.querySelectorAll("[data-graph-edge]")].map(item=>[item.dataset.graphEdge,{
     item, paths:[...item.querySelectorAll("path")], label:item.querySelector(".graph-wire-label"),
     leader:item.querySelector(".graph-label-leader"),
@@ -229,13 +254,16 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     const nextWidth=viewport.clientWidth;
     if (nextWidth < 1 || nextWidth===width) return;
     width=nextWidth;
-    view=arrange(nodes,width);
+    view=arrange(nodes,width,model.chapters??[]);
     height=view.stacked?view.height:Math.min(670,Math.max(372,view.height+38));
     viewport.dataset.graphLayout=view.stacked?"vertical":"horizontal";
     viewport.style.height=`${height+viewport.offsetHeight-viewport.clientHeight}px`;
     world.style.width=`${view.width}px`;
     world.style.height=`${view.height}px`;
     svg.setAttribute("viewBox",`0 0 ${view.width} ${view.height}`);
+    for (const {column,x,y,w,h} of view.chapters) {
+      Object.assign(chapterElements[column].style,{left:`${x}px`,top:`${y}px`,width:`${w}px`,height:`${h}px`});
+    }
     for (const [id, position] of view.positions) {
       const node=nodeElements.get(String(id));
       Object.assign(node.style,{left:`${position.x}px`,top:`${position.y}px`,width:`${position.w}px`,height:`${position.h}px`});
@@ -247,8 +275,9 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       if (!line) return;
       for (const path of wire.paths) path.setAttribute("d",line.path);
       const labelWidth = Number(wire.label.dataset.labelWidth);
-      const rx = (line.rotate ? 20 : labelWidth)/2;
-      const ry = (line.rotate ? labelWidth : 20)/2;
+      const labelHeight = Number(wire.label.dataset.labelHeight);
+      const rx = (line.rotate ? labelHeight : labelWidth)/2;
+      const ry = (line.rotate ? labelWidth : labelHeight)/2;
       const candidates = [line.label,...(line.alternatives ?? [])].map(([x,y])=>[
         clamp(x,rx+2,view.width-rx-2), clamp(y,ry+2,view.height-ry-2),
       ]);

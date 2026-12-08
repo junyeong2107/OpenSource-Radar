@@ -8,6 +8,13 @@ const recordStates = {recorded:'저장 기록', proposed:'가설·제안', unkno
 const options = values => Object.entries(values).map(([key,label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join('');
 const localLink = (id) => `/projects/${encodeURIComponent(id)}`;
 const sliceSize = 36;
+const nodeAppearance = ['id','title','kind','column','row','status'];
+const edgeAppearance = ['id','from','to','label','kind','status','directed'];
+function sameAppearance(left,right,fields) {
+  return left.length===right.length && left.every((item,index)=>
+    fields.every(field=>item[field]===right[index][field])
+  );
+}
 
 export function mountResearch(root) {
   root.classList.add('lab-section','lab-research');
@@ -107,6 +114,22 @@ export function mountResearch(root) {
       ${supplemental?.warnings?.length?'<p>일부 상세 자료를 가져오지 못했습니다.</p>':''}`;
   }
 
+  function resolveSelection(item) {
+    if (item?.node) {
+      const node=currentGraph.nodes.find(point=>point.id===item.node.id);
+      return node?{node}:undefined;
+    }
+    if (item?.edge) {
+      const edge=currentGraph.edges.find(wire=>wire.id===item.edge.id);
+      return edge?{edge}:undefined;
+    }
+  }
+
+  function selectDiagramItem(item) {
+    selectedItem=resolveSelection(item);
+    renderInspector();
+  }
+
   function renderDiagram() {
     const [leftId,rightId]=relationEndpoints(relation);
     const left=projects.get(leftId), right=projects.get(rightId);
@@ -121,34 +144,33 @@ export function mountResearch(root) {
     }
     const graphKey=`${graphType}:${relationKey(relation)}`;
     const graphRoot=panel.querySelector('[data-research-graph]');
-    const focused=graphRoot.contains(document.activeElement)?document.activeElement.dataset:null;
-    if (currentGraph?.key===graphKey && graphRoot.querySelector('[data-graph-dragging]')) {
+    const sameDiagram=currentGraph?.key===graphKey;
+    const model=buildGraph(graphType,relation,projects,supplemental);
+    const preserveGraph=sameDiagram && sameAppearance(currentGraph.nodes,model.nodes,nodeAppearance) &&
+      sameAppearance(currentGraph.edges,model.edges,edgeAppearance);
+    if (sameDiagram && !preserveGraph && graphRoot.querySelector('[data-graph-dragging]')) {
       graphRoot.querySelector('[data-graph-viewport]').addEventListener('lostpointercapture',render,{once:true});
       return;
     }
-    const viewState=currentGraph?.key===graphKey?graph?.snapshot():undefined;
-    const model=buildGraph(graphType,relation,projects,supplemental);
-    graph?.dispose();
     currentGraph={...model,key:graphKey,type:graphType,relation,left,right,supplemental};
-    if (selectedItem?.node) {
-      const node=model.nodes.find(point=>point.id===selectedItem.node.id);
-      selectedItem=node?{node}:undefined;
-    }
-    if (selectedItem?.edge) {
-      const edge=model.edges.find(wire=>wire.id===selectedItem.edge.id);
-      selectedItem=edge?{edge}:undefined;
-    }
-    graph=renderGraph(graphRoot,model,item=>{
-      selectedItem=item;
+    selectedItem=resolveSelection(selectedItem);
+    const summary=panel.querySelector('[data-research-summary]');
+    if (summary.textContent!==(model.summary??'')) summary.textContent=model.summary??'';
+    if (preserveGraph) {
       renderInspector();
-    },selectedItem,viewState);
+      return;
+    }
+    const focused=graphRoot.contains(document.activeElement)?document.activeElement.dataset:null;
     const focusKey=['graphNode','graphEdge','graphCommand','graphViewport'].find(key=>focused?.[key]!==undefined);
+    const focusValue=focusKey?focused[focusKey]:undefined;
+    const viewState=sameDiagram?graph?.snapshot():undefined;
+    graph?.dispose();
+    graph=renderGraph(graphRoot,model,selectDiagramItem,selectedItem,viewState);
     if (focusKey) {
       [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge],[data-graph-command],[data-graph-viewport]')].find(element=>
-        element.dataset[focusKey]===focused[focusKey]
+        element.dataset[focusKey]===focusValue
       )?.focus({preventScroll:true});
     }
-    panel.querySelector('[data-research-summary]').textContent=model.summary??'';
   }
 
   function cancelDetails() {

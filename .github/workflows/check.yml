@@ -68,7 +68,7 @@ jobs:
       - name: Verify isolated Preview and record evidence
         env:
           RADAR_REVIEW_CHANNEL: ci-chromium
-          RADAR_REVIEW_BASELINE: https://b003941b-opensource-radar-design-review.junyeong2107-radar-review.workers.dev
+          RADAR_REVIEW_BASELINE: https://55f70938-opensource-radar-design-review.junyeong2107-radar-review.workers.dev
           RADAR_REVIEW_SOAK_MS: '45000'
         shell: bash
         run: |
@@ -80,6 +80,7 @@ jobs:
             exit 1
           fi
           timeout 200 node scripts/preview/review.mjs
+          RADAR_REVIEW_URL=http://127.0.0.1:8814 RADAR_REVIEW_DIR=dist/review-artifacts/design timeout 100 node scripts/preview/design-review.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -145,16 +145,21 @@
 }
 
 @media (max-width: 700px) {
+  .radar-front {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
   .radar-front > .front-app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .radar-front .front-view { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   .scene-rail-jump { display: none; }
   .scene-jump {
-    top: auto;
-    right: 50%;
-    bottom: calc(9px + env(safe-area-inset-bottom));
-    transform: translateX(50%);
+    position: relative;
+    inset: auto;
+    transform: none;
+    justify-content: center;
     grid-auto-flow: column;
-    border-radius: 28px;
+    border-radius: 0;
+    border-width: 1px 0 0;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
   }
   .scene-jump :is(a, button) { min-width: clamp(38px, 11vw, 44px); min-height: 44px; }
   .scene-jump button { transform: none; }

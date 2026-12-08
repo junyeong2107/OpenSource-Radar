@@ -17,7 +17,7 @@ html[data-radar-workspace] .phase64-shell {
   --warning: #ffbc9c;
   --positive: #9cdbc7;
   background: var(--bg);
-  font: 15px/1.5 "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  font: 15px/1.5 var(--workspace-font);
 }
 
 html[data-workspace-palette="light"] .phase64-shell {
@@ -39,6 +39,12 @@ html[data-workspace-palette="light"] .phase64-shell {
   --page-rail: #ebe5f1;
   --warning: #9d421c;
   --positive: #176a50;
+  --workspace-search-surface: #fcf8ff;
+  --workspace-search-border: #b8a9c5;
+  --workspace-search-icon: #6e597c;
+  --workspace-search-button: #e9dff2;
+  --workspace-search-button-text: #412d51;
+  --workspace-search-button-hover: #dbcee8;
 }
 
 html[data-radar-workspace] .phase64-shell .layout {
@@ -77,29 +83,6 @@ html[data-radar-workspace] .phase64-shell .topbar {
   position: sticky;
   z-index: 3;
   top: 0;
-}
-
-.phase64-shell .quick-search {
-  position: relative;
-  max-width: 620px;
-  min-width: 0;
-}
-
-.phase64-shell .quick-search svg {
-  position: absolute;
-  left: 13px;
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.6;
-  pointer-events: none;
-}
-
-.phase64-shell .quick-search input {
-  min-height: 42px;
-  padding-left: 38px;
-  background: var(--page-input);
 }
 
 .phase64-shell .section-menu {
@@ -257,6 +240,16 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
 .idea-card footer { color: var(--accent); }
 .idea-card .actions button { min-height: 30px; padding: 3px 8px; font-size: .78rem; }
 
+@media (max-width: 1240px) {
+  html[data-radar-workspace] .phase64-shell .topbar {
+    display: grid;
+    grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
+    gap: 6px 8px;
+    padding-top: 14px;
+  }
+  .phase64-shell .quick-search { grid-column: 1 / -1; }
+}
+
 @media (max-width: 700px) {
   html[data-radar-workspace] .phase64-shell .layout { grid-template-columns: minmax(0, 1fr); }
   html[data-radar-workspace] .phase64-shell .layout > .workspace-rail {
@@ -271,16 +264,14 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
   html[data-radar-workspace] .phase64-shell .layout > .workspace-rail .rail-brand,
   .phase64-shell .workspace-rail .rail-break { display: none; }
   html[data-radar-workspace] .phase64-shell .topbar {
-    min-height: 62px;
-    padding: 8px 11px;
+    min-height: 63px;
+    padding: 8px 12px;
     gap: 5px;
   }
   .phase64-shell #content { min-height: 0; padding: 20px 12px 34px; }
   .phase64-shell .section-menu > summary { padding: 6px; font-size: 12px; }
   .phase64-shell .section-menu > summary::after { margin-right: 1px; }
   .phase64-shell .topbar button { font-size: 12px; }
-  .phase64-shell .quick-search input { padding-left: 30px; font-size: 13px; }
-  .phase64-shell .quick-search svg { left: 8px; width: 17px; height: 17px; }
 }
 
 @media (max-width: 480px) {

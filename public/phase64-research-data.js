@@ -13,6 +13,10 @@ const text = value => typeof value === "string" ? value.trim() : "";
 const normalize = value => text(value).normalize("NFKC").toLowerCase();
 const lines = values => values.filter(Boolean).join("\n\n");
 const route = (type,id) => `/${type}/${encodeURIComponent(id)}`;
+function markFirst(name) {
+  const timeline=globalThis.performance;
+  if (!timeline?.getEntriesByName(name,'mark').length) timeline?.mark(name);
+}
 const projectKinds = {
   common: ([a,b]) => Object.keys(comparisonFields).some(field => text(a[field]) && normalize(a[field]) === normalize(b[field])),
   application: projects => projects.some(project => Object.keys(applicationFields).some(field => text(project[field]))),
@@ -103,7 +107,7 @@ export async function loadResearch({signal,onPage,fetcher=fetch}={}) {
     }
   };
   await paginate(fetcher, "/api/relations?view=research", "relationPage", signal, async result => {
-    if (result.page === 1) globalThis.performance?.mark("radar-research-first-page");
+    if (result.page === 1) markFirst("radar-research-first-page");
     for (const project of result.projects) merge(project);
     for (const relation of result.items) byKey.set(relationKey(relation),relation);
     if (result.page === 1) onPage?.(snapshot(false));
@@ -118,7 +122,7 @@ export async function loadResearch({signal,onPage,fetcher=fetch}={}) {
     }));
     if (result.hasNext && result.page % 5 === 0) onPage?.(snapshot(false));
   });
-  globalThis.performance?.mark("radar-research-catalog");
+  markFirst("radar-research-catalog");
   return snapshot(true);
 }
 
@@ -143,7 +147,7 @@ export async function loadResearchDetails(relation, {signal,fetcher=fetch}={}) {
   signal?.throwIfAborted();
   if (results.slice(0,-1).some(result => result.status === "rejected")) warnings.push("프로젝트 상세 또는 연결 보고서 일부를 불러오지 못했습니다.");
   if (results.at(-1).status === "rejected") warnings.push("후속 아이디어 일부를 불러오지 못했습니다.");
-  globalThis.performance?.mark("radar-research-details");
+  markFirst("radar-research-details");
   return {projects,reports:[...reports.values()],ideas:[...ideas.values()],warnings};
 }
 
@@ -269,6 +273,7 @@ export function buildGraph(type, relation, projectMap, supplemental={}) {
 
   return {
     nodes,edges,title:GRAPH_TYPES[type]??GRAPH_TYPES.flow,
+    chapters:type==="flow"?["연구 대상과 자료","기술 분석","검증과 후속 연구"]:[],
     summary:`${relation.title} · ${directed ? "프로젝트 방향 기록 있음" : "프로젝트 방향 미기록"} · ${verification ? "검증 서술 있음 · 검증 완료 여부 미기록" : "검증 근거 미기록"}`,
     warnings:supplemental.warnings??[],
   };

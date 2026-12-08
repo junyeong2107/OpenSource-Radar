@@ -483,7 +483,8 @@ document.addEventListener("submit",async e=>{
   }
   if(kind==="filters"||kind==="report-filter") {
     const q=new URLSearchParams();
-    for(const key of ["days","sort","dir","type"])if(query().has(key))q.set(key,query().get(key));
+    const current=query();
+    for(const key of ["days","sort","dir","type","priority"])if(current.has(key))q.set(key,current.get(key));
     for(const [k,v] of f)if(v.trim())q.set(k,v.trim());
     go(location.pathname+toQuery(q),{scroll:false}); return;
   }
@@ -601,7 +602,11 @@ const actions={
   },
   "toggle-watch":async()=>{const p=activeDetail.project;await save({projects:[{repo:p.repo,watched:!p.watched}]});},
   page:b=>alter({[b.dataset.key]:b.dataset.value},{reset:false}),
-  "clear-filters":()=>go(location.pathname,{scroll:false}), days:b=>alter({days:b.dataset.value}),
+  "clear-filters":()=>{
+    const retained=new URLSearchParams();
+    if(query().get("priority")==="1")retained.set("priority","1");
+    go(location.pathname+toQuery(retained),{scroll:false});
+  }, days:b=>alter({days:b.dataset.value}),
   "chart-days":b=>{days=Number(b.dataset.value);route();},
   "idea-status":b=>alter({status:b.dataset.value}), "report-type":b=>alter({type:b.dataset.value}),
   "idea-layout":b=>alter({layout:b.dataset.value==="list"?"list":""},{reset:false}),

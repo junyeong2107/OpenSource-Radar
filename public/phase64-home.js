@@ -4,10 +4,12 @@ import { setupScenes } from "/phase64-scenes.js";
 
 const names = {discovery:"기술 탐색",research:"연결 연구",workspace:"연구 보관함"};
 const mounts = new Set();
-const intro = document.querySelector("#intro");
-mountIntro(intro);
 
 async function mountScene(name) {
+  if (name==="intro") {
+    mountIntro(document.getElementById("intro"));
+    return;
+  }
   if (!Object.hasOwn(names,name)) return;
   const section = document.getElementById(name);
   document.getElementById("front-current").textContent=names[name];

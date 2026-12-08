@@ -56,6 +56,22 @@
 .research-graph .graph-viewport[data-graph-pan] { touch-action: none; cursor: grab; }
 .research-graph .graph-viewport[data-graph-dragging] { cursor: grabbing; user-select: none; }
 .graph-world { position: absolute; inset: 0 auto auto 0; transform-origin: left top; }
+.graph-chapter {
+  position: absolute;
+  border: 1px solid #665b7d;
+  border-radius: 8px;
+  background: #29253761;
+  pointer-events: none;
+}
+.graph-chapter h4 {
+  padding: 7px 10px;
+  border-bottom: 1px solid #665b7d;
+  border-radius: 7px 7px 0 0;
+  background: #382f49;
+  color: #f4eafa;
+  font-size: .8rem;
+  line-height: 1.35;
+}
 .research-graph .graph-viewport:not([data-lab-drawn]) .graph-world { visibility: hidden; }
 .research-graph .graph-wires { display: block; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 
@@ -139,8 +155,8 @@
 
 .graph-wire-label { pointer-events: all; cursor: pointer; }
 .graph-label-leader { color: #a092b7; pointer-events: none; }
-.graph-wire-label rect { fill: #30283e; stroke: #8d7a9e; stroke-width: 1px; }
-.graph-wire-label text { fill: #faf4ff; font-family: inherit; font-size: 11.5px; font-weight: 650; pointer-events: none; }
+.graph-wire-label rect { fill: #30283e; stroke: #ad98bf; stroke-width: 1px; }
+.graph-wire-label text { fill: #faf4ff; font-family: inherit; font-size: 12px; font-weight: 650; pointer-events: none; }
 .graph-edge:is([aria-pressed="true"],:hover,:focus-visible) .graph-wire-label rect { stroke: #dec9f3; fill: #40324c; }
 .graph-port { fill: #9f8cbc; stroke: #1c1a2a; stroke-width: .8px; pointer-events: none; }
 .graph-edge[data-lab-wire-directed] .graph-end { opacity: 0; }
