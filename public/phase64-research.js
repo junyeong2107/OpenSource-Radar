@@ -110,6 +110,8 @@ export function mountResearch(root) {
     const model=buildGraph(graphType,relation,fullProjects,supplemental??{});
     const signatures=JSON.stringify(model);
     if (currentGraph?.signature!==signatures) {
+      const graphRoot=panel.querySelector('[data-research-graph]');
+      const focused=graphRoot.contains(document.activeElement)?document.activeElement.dataset:null;
       disposeGraph?.();
       currentGraph={...model,signature:signatures};
       if (selectedItem?.node) {
@@ -120,10 +122,15 @@ export function mountResearch(root) {
         const edge=model.edges.find(wire=>wire.id===selectedItem.edge.id);
         selectedItem=edge?{edge}:undefined;
       }
-      disposeGraph=renderGraph(panel.querySelector('[data-research-graph]'),model,item=>{
+      disposeGraph=renderGraph(graphRoot,model,item=>{
         selectedItem=item;
         renderInspector();
-      });
+      },selectedItem);
+      if (focused?.graphNode||focused?.graphEdge) {
+        [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge]')].find(element=>
+          focused.graphNode?element.dataset.graphNode===focused.graphNode:element.dataset.graphEdge===focused.graphEdge
+        )?.focus({preventScroll:true});
+      }
     }
     panel.querySelector('[data-research-summary]').textContent=model.summary??'';
     renderInspector();

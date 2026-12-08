@@ -118,7 +118,7 @@ function nodeMarkup(node,index) {
   </button>`;
 }
 
-export function renderGraph(root, model, onSelect) {
+export function renderGraph(root, model, onSelect, initialSelection) {
   const nodeMap = new Map(model.nodes.map(node => [String(node.id),node]));
   const edges = model.edges.filter(edge => String(edge.from) !== String(edge.to) &&
     nodeMap.has(String(edge.from)) && nodeMap.has(String(edge.to)));
@@ -318,7 +318,9 @@ export function renderGraph(root, model, onSelect) {
   resize.observe(viewport);
   requestDraw();
   const first=edges.find(hasDirection) ?? edges[0];
-  if (first) select(undefined,first,true);
+  if (initialSelection?.node) select(initialSelection.node,undefined);
+  else if (initialSelection?.edge) select(undefined,initialSelection.edge);
+  else if (first) select(undefined,first,true);
   else if (nodes.length) select(nodes[0],undefined,true);
 
   return ()=>{

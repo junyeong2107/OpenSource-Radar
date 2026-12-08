@@ -105,11 +105,12 @@ async function verifyGraphs(page, profile) {
     await page.screenshot({path:join(output,`${profile}-graph-${view}.png`)});
   }
   await type.selectOption('relationships');
+  await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
   const node=page.locator('[data-graph-node]').first();
-  await node.focus(); await page.keyboard.press('Enter');
+  await node.press('Enter');
   await page.locator('.research-inspector-body').getByText('선택한 노드',{exact:true}).waitFor();
   const edge=page.locator('[data-graph-edge]').first();
-  await edge.focus();await page.keyboard.press('Enter');
+  await edge.press('Enter');
   await page.locator('.research-inspector-body').getByText('선택한 연결',{exact:true}).waitFor();
   for(const command of ['zoom-in','pan','fit','reset']) await page.locator(`[data-graph-command="${command}"]`).click();
   const search=page.locator('.research-filters input[name=query]');
