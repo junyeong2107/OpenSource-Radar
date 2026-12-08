@@ -22,10 +22,10 @@ async function capture(base, label){
   for(const [name,viewport] of Object.entries(sizes)){
     const context=await browser.newContext({viewport,reducedMotion:'reduce'});
     try {
-      const page=await context.newPage();
       const search=[];
       const scenesResult={};
       for(const scene of scenes){
+        const page=await context.newPage();
         await page.goto(base+'/#'+scene);
         await page.waitForFunction(scene=>document.body.dataset.scene===scene&&!document.body.hasAttribute('data-scene-transition'),scene);
         if(scene==='research'){
@@ -61,10 +61,18 @@ async function capture(base, label){
               scene.scrollTop+=graph.getBoundingClientRect().top-scene.getBoundingClientRect().top-8;
             });
             await page.screenshot({path:join(output,`${label}-mobile-flow.png`)});
+            if(label!=='before'){
+              await page.locator('.scene-jump [data-scene-select=workspace]').click();
+              await page.waitForFunction(()=>document.body.dataset.scene==='workspace');
+              const nextSearch=await page.locator('.front-toolbar form').boundingBox();
+              assert.ok(Math.abs(nextSearch.y-search[0].y)<=2,'mobile toolbar should stay in place after scrolling the graph and moving scenes');
+            }
           }
         }
         if(scene==='workspace'&&name!=='tablet')await page.screenshot({path:join(output,`${label}-${name}-workspace.png`)});
+        await page.close();
       }
+      const page=await context.newPage();
       await page.goto(base+'/reports');
       await page.locator('#content .page-head').waitFor();
       await page.evaluate(()=>document.fonts.ready);

@@ -148,8 +148,14 @@
   .radar-front {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
+    overflow: clip;
   }
-  .radar-front > .front-app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .radar-front > .front-app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: clip;
+  }
   .scene-rail-jump { display: none; }
   .scene-jump {
     position: relative;
