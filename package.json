@@ -4,8 +4,10 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "dev": "npm run dev:migrate && npx --yes wrangler@4.171.1 dev --config wrangler.local.jsonc --local --ip 127.0.0.1 --persist-to .wrangler/radar-local",
+    "dev:migrate": "npx --yes wrangler@4.171.1 d1 migrations apply DB --config wrangler.local.jsonc --local --persist-to .wrangler/radar-local",
     "test": "node --test",
-    "check": "npm run build && node --check src/worker.js && node --check src/queries.js && node --check public/home.js && node --check public/research.js && node --check public/assembly.js && node --check public/radar.js && node --check public/export.js && npm test",
+    "check": "npm run build && node --check src/worker.js && node --check src/queries.js && node --check public/home.js && node --check public/research.js && node --check public/assembly.js && node --check public/radar.js && node --check public/export.js && node --check public/phase64-home.js && node --check public/phase64-intro.js && node --check public/phase64-lab.js && node --check public/phase64-documents.js && node --check scripts/local-worker.mjs && node --check scripts/local-fixture.mjs && npm test",
     "benchmark": "node scripts/benchmark.mjs"
   }
 }
