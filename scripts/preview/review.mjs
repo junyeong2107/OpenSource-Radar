@@ -121,6 +121,7 @@ async function measure(context, target = base, baseline = false) {
 }
 
 async function verifyGraphs(page, profile) {
+  await page.waitForFunction(()=>Boolean(performance.getEntriesByName('radar-research-details','mark').length));
   const type=page.locator('[data-research-type]');
   for(const view of ['flow','relationships','combination','application']) {
     await type.selectOption(view);
@@ -295,6 +296,33 @@ async function verifyProgressive(context) {
   } finally { release(); releaseDetails(); await page.close(); }
 }
 
+async function verifyOffscreenMotion(context) {
+  const page=await context.newPage();
+  try {
+    await page.goto(base+'/#research');
+    await show(page,'research',scenes[2][1]);
+    await page.waitForFunction(()=>Boolean(performance.getEntriesByName('radar-research-details','mark').length));
+    await page.locator('[data-research-type]').selectOption('relationships');
+    const graph=page.locator('[data-graph-viewport]');
+    const pulse=graph.locator('[data-lab-wire-directed][data-lab-active] .lab-wire-pulse').first();
+    await graph.scrollIntoViewIfNeeded();
+    await page.locator('[data-lab-drawn]:not([data-graph-paused])').waitFor();
+    assert.equal(await pulse.evaluate(el=>getComputedStyle(el).animationName),'graph-signal');
+    const scene=page.locator('.scene-jump');
+    await scene.locator('[data-scene-select=workspace]').click();
+    await page.locator('[data-graph-viewport][data-graph-paused]').waitFor({state:'attached'});
+    assert.equal(await pulse.evaluate(el=>getComputedStyle(el).animationPlayState),'paused');
+    await scene.locator('[data-scene-select=research]').click();
+    await show(page,'research',scenes[2][1]);
+    await graph.scrollIntoViewIfNeeded();
+    await page.locator('[data-lab-drawn]:not([data-graph-paused])').waitFor();
+    assert.equal(await pulse.evaluate(el=>getComputedStyle(el).animationPlayState),'running');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await pulse.evaluate(el=>getComputedStyle(el).animationName),'none');
+    return true;
+  } finally { await page.close(); }
+}
+
 async function repeatInteractions(context,duration) {
   const page=await context.newPage();
   await page.goto(base+'/#research');
@@ -453,6 +481,7 @@ try {
     results.tabletBrand=await verifyTabletBrand(performanceContext);
     results.catalog=await verifyLargeCatalog(performanceContext);
     results.progressive=await verifyProgressive(performanceContext);
+    results.offscreenMotion=await verifyOffscreenMotion(performanceContext);
     const duration=Number(process.env.RADAR_REVIEW_SOAK_MS??0);
     if(duration>0)results.soak=await repeatInteractions(performanceContext,duration);
   }

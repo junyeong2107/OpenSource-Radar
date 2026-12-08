@@ -165,7 +165,11 @@
 
 .research-graph .graph-viewport[data-lab-drawn]:not([data-graph-refresh]) .graph-node { animation: graph-node-in .22s ease-out var(--graph-node-delay) backwards; }
 .research-graph .graph-viewport[data-lab-drawn]:not([data-graph-refresh]) .graph-wires { animation: graph-node-in .24s ease-out .24s backwards; }
-.research-graph .graph-viewport[data-graph-paused] :is(.graph-node,.graph-wires,.lab-wire-pulse) { animation-play-state: paused; }
+.research-graph .graph-viewport[data-graph-paused] { --graph-play-state: paused; }
+.research-graph .graph-viewport[data-lab-drawn] :is(.graph-node,.graph-wires),
+.research-graph .graph-edge[data-lab-active][data-lab-wire-directed] .lab-wire-pulse {
+  animation-play-state: var(--graph-play-state, running);
+}
 @keyframes graph-node-in { from { opacity: 0; } }
 @keyframes graph-signal { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; opacity: 0; } }
 
