@@ -31,8 +31,10 @@ jobs:
           node-version: '24'
       - run: npm run build && node scripts/preview/prepare.mjs --local
       - run: npm ci --prefix scripts/preview
-      - run: npm exec --prefix scripts/preview -- playwright install --with-deps chromium
+      - run: google-chrome --version && npm exec --prefix scripts/preview -- playwright install ffmpeg
       - name: Verify isolated Preview and record evidence
+        env:
+          RADAR_REVIEW_CHANNEL: chrome
         shell: bash
         run: |
           config=dist/review-worker/wrangler.local.json
