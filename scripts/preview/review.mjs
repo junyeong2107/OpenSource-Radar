@@ -12,7 +12,7 @@ const channel = process.env.RADAR_REVIEW_CHANNEL;
 let launchOptions = {channel:channel || undefined};
 if (channel === 'ci-chromium') {
   const {default:shell} = await import('@sparticuz/chromium');
-  launchOptions = {executablePath:await shell.executablePath(), args:shell.args};
+  launchOptions = {executablePath:await shell.executablePath()};
 }
 const browser = await chromium.launch(launchOptions);
 const scenes = [['intro','.phase64-scene'], ['discovery','.lab-table'], ['research','.lab-canvas[data-lab-drawn]'], ['workspace','.phase-file']];
