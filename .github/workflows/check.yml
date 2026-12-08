@@ -52,17 +52,14 @@ jobs:
           RADAR_REVIEW_CHANNEL: ci-chromium
         shell: bash
         run: |
-          config=dist/review-worker/wrangler.local.json
-          persist=dist/review-d1
-          npx --yes wrangler@4.171.1 d1 migrations apply PREVIEW_DB --local --persist-to "$persist" --config "$config"
-          npx --yes wrangler@4.171.1 dev --local --ip 127.0.0.1 --port 8814 --persist-to "$persist" --config "$config" > "$RUNNER_TEMP/radar-preview.log" 2>&1 &
+          node scripts/preview/serve-ci.mjs > "$RUNNER_TEMP/radar-preview.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          if ! curl --fail --retry 18 --retry-all-errors --retry-delay 1 --silent --show-error http://127.0.0.1:8814/ >/dev/null; then
+          if ! curl --fail --retry 8 --retry-all-errors --retry-delay 1 --max-time 4 --silent --show-error http://127.0.0.1:8814/ >/dev/null; then
             cat "$RUNNER_TEMP/radar-preview.log"
             exit 1
           fi
-          node scripts/preview/review.mjs
+          timeout 150 node scripts/preview/review.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

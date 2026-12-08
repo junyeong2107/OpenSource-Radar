@@ -1,6 +1,6 @@
 # OpenSource Radar 디자인 검수 환경
 
-`phase-06.4-frontend-rebuild`에 푸시하면 GitHub Actions가 회귀 테스트를 먼저 실행한다. 성공하면 독립된 로컬 D1과 합성 데이터로 네 장면의 PC·모바일 스크린샷, 전환 영상, 프레임 간격·메인 스레드 사용률·JS 힙 수치, 읽기 권한 검증 결과를 생성한다. 해당 커밋의 `Check OpenSource Radar` 실행에서 `radar-design-review-<SHA>`를 받을 수 있다. 자료 보존 기간은 3일이다.
+`phase-06.4-frontend-rebuild`에 푸시하면 GitHub Actions가 회귀 테스트를 먼저 실행한다. 성공하면 메모리 SQLite와 합성 데이터로 검수 Worker를 실행해 네 장면의 PC·모바일 스크린샷, 전환 영상, 프레임 간격·메인 스레드 사용률·JS 힙 수치, 읽기 권한 검증 결과를 생성한다. Cloudflare D1에 대한 로컬 재현은 아래 Wrangler 명령을 사용한다. 해당 커밋의 `Check OpenSource Radar` 실행에서 `radar-design-review-<SHA>`를 받을 수 있다. 자료 보존 기간은 3일이다.
 
 ## Cloudflare 첫 설정
 

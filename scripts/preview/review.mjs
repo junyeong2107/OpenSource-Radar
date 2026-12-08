@@ -50,16 +50,19 @@ async function measure(context) {
   const sample = await page.evaluate(() => new Promise(resolve => {
     let start, previous;
     const gaps = [];
+    const limit = setTimeout(() => resolve(null), 5000);
     function tick(now) {
       start ??= now;
       if (previous !== undefined) gaps.push(now - previous);
       previous = now;
       if (now - start < 2000) return requestAnimationFrame(tick);
+      clearTimeout(limit);
       gaps.sort((a,b) => a-b);
       resolve({seconds:(now-start)/1000, frames:gaps.length, p95Ms:gaps[Math.floor(gaps.length*.95)], longFrames:gaps.filter(gap=>gap>33.4).length});
     }
     requestAnimationFrame(tick);
   }));
+  assert.ok(sample?.frames, 'Browser did not return frame timing samples');
   const after = await metrics();
   await page.close();
   return {...sample, fps:sample.frames/sample.seconds, mainThreadPercent:100*(after.TaskDuration-before.TaskDuration)/sample.seconds, jsHeapMiB:after.JSHeapUsedSize/1048576};
