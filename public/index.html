@@ -12,6 +12,7 @@
   <!-- workspace-rail -->
   <div class="workspace">
     <header class="topbar">
+      <div class="workspace-tools" role="group" aria-label="검색과 탐색">
       <form id="quick-search" class="quick-search workspace-search" action="/search" role="search">
         <label class="sr-only" for="quick">통합 검색</label>
         <svg class="workspace-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -22,8 +23,11 @@
         <summary>탐색·연구 메뉴</summary>
         <nav id="navigation" aria-label="세부 탐색 및 연구"></nav>
       </details>
+      </div>
+      <div class="workspace-actions" role="group" aria-label="화면 설정 및 관리">
       <button type="button" id="theme" class="quiet" aria-label="화면 테마 선택">화면 테마</button>
       <button type="button" class="primary" data-owner-only data-action="create">등록</button>
+      </div>
     </header>
     <main id="content" tabindex="-1"><p class="panel empty">저장된 데이터를 불러오는 중입니다.</p></main>
   </div>

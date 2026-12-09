@@ -38,6 +38,15 @@ async function capture(base, label){
         }
         await page.evaluate(()=>document.fonts.ready);
         search.push(await page.locator('.front-toolbar form').boundingBox());
+        if(scene!=='workspace'){
+          const heading=await page.locator('.lab-heading h2').boundingBox();
+          const links=await page.locator('.lab-heading nav').boundingBox();
+          const tools=await page.locator('.lab-toolbar').first().boundingBox();
+          if(label!=='before'){
+            assert.ok(links.y>=heading.y+heading.height && Math.abs(links.x-heading.x)<=2,`${name} ${scene} links below heading`);
+            assert.ok(tools.y>=links.y+links.height,`${name} ${scene} results after related links`);
+          }
+        }
         scenesResult[scene]=await page.evaluate(()=>{
           const content=document.querySelector('.front-content');
           const dock=document.querySelector('.scene-jump');
@@ -48,13 +57,13 @@ async function capture(base, label){
             .map(rect=>Math.round(rect.bottom));
           return {contentBottom:content.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,brandTextLines:new Set(lines).size};
         });
+        await page.screenshot({path:join(output,`${label}-${name}-${scene}.png`)});
         if(scene==='research'&&name!=='tablet'){
           scenesResult.research.flow=await page.locator('.graph-world').evaluate(world=>({
             chapters:[...world.querySelectorAll('.graph-chapter')].map(chapter=>chapter.textContent.trim()),
             shortLabels:[...world.querySelectorAll('.graph-wire-label text')].filter(label=>label.textContent.includes('…')).length,
             firstLabel:world.querySelector('.graph-wire-label text').textContent,
           }));
-          await page.screenshot({path:join(output,`${label}-${name}-research.png`)});
           if(name==='mobile'){
             await page.locator('#research').evaluate(scene=>{
               const graph=scene.querySelector('.graph-viewport');
@@ -69,16 +78,51 @@ async function capture(base, label){
             }
           }
         }
-        if(scene==='workspace'&&name!=='tablet')await page.screenshot({path:join(output,`${label}-${name}-workspace.png`)});
         await page.close();
       }
       const page=await context.newPage();
       await page.goto(base+'/reports');
       await page.locator('#content .page-head').waitFor();
       await page.evaluate(()=>document.fonts.ready);
-      search.push(await page.locator('.quick-search').boundingBox());
-      if(name!=='tablet')await page.screenshot({path:join(output,`${label}-${name}-reports.png`)});
-      results[name]={search,scenes:scenesResult};
+      const getControls=async()=>({
+        search:await page.locator('.quick-search').boundingBox(),
+        menu:await page.locator('.section-menu summary').boundingBox(),
+        theme:await page.locator('#theme').boundingBox(),
+      });
+      const archive=await getControls();
+      await page.locator('.section-menu summary').click();
+      await page.screenshot({path:join(output,`${label}-${name}-reports.png`)});
+      if(label!=='before'){
+        assert.ok(Math.abs(archive.menu.y-archive.search.y)<=2 && Math.abs(archive.menu.height-archive.search.height)<=2,`${name} search and research menu align`);
+        const gap=archive.menu.x-archive.search.x-archive.search.width;
+        assert.ok(gap>=0&&gap<=12,`${name} search and research menu are adjacent`);
+        assert.ok(archive.theme.x>=archive.menu.x,`${name} theme stays on the right`);
+        const related=page.locator('#navigation a[href="/technical"]');
+        await related.click();
+        await page.waitForURL('**/technical');
+        await page.locator('#content .page-head').waitFor();
+        assert.deepEqual(await getControls(),archive,`${name} shared toolbar stays in place on related pages`);
+        await page.locator('.section-menu summary').click();
+        assert.equal(await related.getAttribute('aria-current'),'page');
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('.section-menu').getAttribute('open'),null);
+        const reportLink=page.locator('.workspace-rail a[href="/reports"]');
+        await reportLink.click();
+        await page.locator('#content a[href^="/reports/"]').first().click();
+        await page.waitForURL('**/reports/*');
+        assert.deepEqual(await getControls(),archive,`${name} shared toolbar stays in place on report detail`);
+        assert.equal(await page.locator('#navigation a[href="/reports"]').getAttribute('aria-current'),'page');
+        for(const path of ['/ideas','/applications','/combinations','/monetization','/new','/trending','/underrated','/search']){
+          await page.goto(base+path);
+          await page.locator('#content .page-head').waitFor();
+          assert.deepEqual(await getControls(),archive,`${name} shared toolbar stays in place on ${path}`);
+        }
+        await page.locator('#content a[href^="/projects/"]').first().click();
+        await page.waitForURL('**/projects/*');
+        await page.locator('#content .page-head').waitFor();
+        assert.deepEqual(await getControls(),archive,`${name} shared toolbar stays in place on project detail`);
+      }
+      results[name]={search,archive,scenes:scenesResult};
     } finally {await context.close();}
   }
   return results;
@@ -99,7 +143,7 @@ try {
     }
     if(profile!=='tablet'){
       assert.equal(result.scenes.research.flow.chapters.length,3,'flow graph should title all three chapters');
-      if(before)assert.ok(result.scenes.research.flow.shortLabels<before[profile].scenes.research.flow.shortLabels,'graph should show more full edge labels');
+      if(before)assert.ok(result.scenes.research.flow.shortLabels<=before[profile].scenes.research.flow.shortLabels,'graph should preserve full edge labels');
     }
   }
 } finally {await browser.close();}

@@ -18,16 +18,14 @@
 .lab-section a:hover { color: var(--lab-title); }
 .lab-section :focus-visible { outline: 2px solid var(--lab-accent); outline-offset: 3px; }
 .lab-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px 24px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 18px;
 }
 .lab-heading h2 { margin: 0; color: var(--lab-title); font-size: clamp(1.2rem, 3vw, 1.52rem); font-weight: 650; letter-spacing: -.045em; }
-.lab-heading nav { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
-.lab-heading a { font-size: .78rem; text-decoration: none; }
+.lab-heading nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; }
+.lab-heading a { display: inline-flex; align-items: center; min-height: 30px; font-size: .84rem; text-decoration: none; }
 .lab-heading a:hover { text-decoration: underline; }
 .lab-heading a span { margin-inline-start: 3px; }
 

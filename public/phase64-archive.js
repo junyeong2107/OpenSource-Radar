@@ -31,14 +31,14 @@ function renderIdea(idea, projects) {
 
 export async function mountWorkspace(root) {
   root.innerHTML = `<header class="archive-heading">
-    <div><h2>${icon("box")}연구 보관함</h2><p>기록된 분석과 연구 아이디어를 한곳에서 관리하고, 다음 연구로 연결합니다.</p></div>
+    <div><h2>${icon("box")}연구 보관함</h2><p>기록된 분석과 연구 아이디어를 한곳에서 관리하고, 다음 연구로 연결합니다.</p>
+    <a class="archive-create" href="/ideas?create=idea" data-owner-only>새 연구 시작 <span aria-hidden="true">＋</span></a></div>
     <svg class="archive-radar" viewBox="0 0 360 180" aria-hidden="true" fill="none">
       <defs><linearGradient id="archive-arcs"><stop stop-color="#55516f" stop-opacity=".05"/><stop offset=".48" stop-color="#9e86bf" stop-opacity=".64"/><stop offset="1" stop-color="#55516f" stop-opacity=".03"/></linearGradient></defs>
       <path d="M18 165a170 170 0 0 1 333 0M52 165a137 137 0 0 1 269 0M90 165a98 98 0 0 1 190 0" stroke="url(#archive-arcs)"/>
       <path d="M34 166a155 155 0 0 1 133-132l15 47A100 100 0 0 0 78 166Z" fill="#a587de" opacity=".09"/>
       <circle cx="150" cy="52" r="4" fill="#dac3f1"/><circle cx="155" cy="91" r="2.5" fill="#8a75ac"/>
     </svg>
-    <a class="front-button archive-create" href="/ideas?create=idea" data-owner-only>새 연구 시작 <span aria-hidden="true">＋</span></a>
   </header>
   <div class="archive-tabs" role="group" aria-label="연구 자료 분류">${Object.entries(tabs).map(([key,[label,symbol]])=>`<button type="button" data-archive-tab="${key}" aria-pressed="${key === "all"}">${icon(symbol)}${label}</button>`).join("")}</div>
   <section class="archive-section" data-archive-group="reports"><div class="archive-label"><h3>${icon("paper")}최근 연구 보고서</h3><a href="/reports">보고서 전체 보기 <span aria-hidden="true">→</span></a></div><div class="document-grid" id="recent-documents" aria-busy="true"></div></section>

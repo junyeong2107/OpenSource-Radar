@@ -2,7 +2,7 @@ import {GRAPH_TYPES, RELATION_KINDS, EVIDENCE_STATES, relationKey, relationEndpo
 import {renderGraph} from '/phase64-graph.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
-const modes = {board:'보드', flow:'연결 흐름', list:'목록'};
+const modes = {flow:'연결 흐름', board:'보드', list:'목록'};
 const lanes = {relation:'결합 근거', application:'응용 기록', plan:'개발 방향'};
 const recordStates = {recorded:'저장 기록', proposed:'가설·제안', unknown:'미기록'};
 const options = values => Object.entries(values).map(([key,label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join('');

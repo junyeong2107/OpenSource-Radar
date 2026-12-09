@@ -32,7 +32,7 @@
 #workspace .archive-heading p { margin-top: 11px; font-size: clamp(13px,1vw,16px); }
 .archive-icon { width: 21px; height: 21px; fill: none; stroke: #c6afdf; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .archive-radar { position: absolute; pointer-events: none; z-index: -1; right: 14%; width: min(36%,360px); top: -35px; opacity: .84; }
-.archive-create { padding: 10px 15px; background: linear-gradient(135deg,#5a4a74,#3b334f); border-color: #847096; }
+.archive-create { display:inline-flex; align-items:center; gap:6px; min-height:30px; margin-top:5px; color:#dcccfa; font-size:.84rem; text-underline-offset:.2em; }
 .archive-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: clamp(20px,2vw,32px); padding-bottom: 5px; border-bottom: 1px solid #49465c; }
 .archive-tabs button { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 43px; min-width: 120px; padding: 5px 12px; border: 1px solid transparent; border-radius: 8px; color: #d4cbdf; background: transparent; }
 .archive-tabs button:is(:hover,[aria-pressed="true"]) { border-color: #88759d; background: linear-gradient(135deg,#524463,#39354e); color: #fff; }

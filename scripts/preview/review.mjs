@@ -259,6 +259,26 @@ async function verifyScroll(page) {
   await nav.locator('[data-scene-select=workspace]').click();
   await show(page,'workspace',scenes[3][1]);
   assert.ok(Math.abs((await workspace.evaluate(el=>el.scrollTop))-saved)<4);
+  const rail=page.locator('.front-app .workspace-rail');
+  const hit=rail.locator('[data-section=research]');
+  await hit.hover();
+  await page.waitForTimeout(260);
+  await page.mouse.wheel(0,-120);
+  await page.waitForFunction(()=>document.body.dataset.sceneTransition==='archive'&&document.body.dataset.sceneDirection==='reverse');
+  await page.mouse.wheel(0,-120);
+  await show(page,'research',scenes[2][1]);
+  await page.waitForTimeout(260);
+  await hit.hover();
+  await page.mouse.wheel(0,120);
+  await page.waitForFunction(()=>document.body.dataset.sceneTransition==='archive'&&document.body.dataset.sceneDirection==='forward');
+  await show(page,'workspace',scenes[3][1]);
+  await rail.evaluate(el=>el.style.maxHeight='145px');
+  try {
+    await hit.hover();
+    await page.mouse.wheel(0,140);
+    await page.waitForFunction(()=>document.querySelector('.front-app .workspace-rail').scrollTop>0);
+    assert.equal(await page.locator('body').getAttribute('data-scene'),'workspace');
+  } finally { await rail.evaluate(el=>el.style.removeProperty('max-height')); }
 }
 
 async function verifyProgressive(context) {

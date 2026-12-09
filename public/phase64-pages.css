@@ -91,15 +91,31 @@ html[data-radar-workspace] .phase64-shell .topbar {
   padding: 0;
 }
 
+.phase64-shell .workspace-tools,
+.phase64-shell .workspace-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.phase64-shell .workspace-tools { flex: 0 1 auto; min-width: 0; }
+.phase64-shell .workspace-tools .workspace-search {
+  flex: 0 1 var(--workspace-search-width);
+  width: var(--workspace-search-width);
+  margin: 0;
+}
+.phase64-shell .workspace-actions { margin-inline-start: auto; white-space: nowrap; }
+
 .phase64-shell .section-menu > summary {
   display: flex;
   align-items: center;
   gap: 7px;
   list-style: none;
-  min-height: 40px;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  min-height: 46px;
+  padding: 6px 11px;
+  border: 1px solid var(--workspace-search-border);
+  border-radius: 9px;
+  background: var(--workspace-search-surface);
+  cursor: pointer;
   font-size: 13px;
   white-space: nowrap;
 }
@@ -118,6 +134,7 @@ html[data-radar-workspace] .phase64-shell .topbar {
 
 .phase64-shell .section-menu > summary:hover,
 .phase64-shell .section-menu[open] > summary { background: var(--shade); }
+.phase64-shell .section-menu:has(a[aria-current="page"]) > summary { color: var(--accent); }
 .phase64-shell .section-menu nav {
   position: absolute;
   z-index: 1;
@@ -243,11 +260,10 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
 @media (max-width: 1240px) {
   html[data-radar-workspace] .phase64-shell .topbar {
     display: grid;
-    grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px 8px;
     padding-top: 14px;
   }
-  .phase64-shell .quick-search { grid-column: 1 / -1; }
 }
 
 @media (max-width: 700px) {
@@ -269,6 +285,7 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
     gap: 5px;
   }
   .phase64-shell #content { min-height: 0; padding: 20px 12px 34px; }
+  .phase64-shell .workspace-tools { gap: 6px; }
   .phase64-shell .section-menu > summary { padding: 6px; font-size: 12px; }
   .phase64-shell .section-menu > summary::after { margin-right: 1px; }
   .phase64-shell .topbar button { font-size: 12px; }

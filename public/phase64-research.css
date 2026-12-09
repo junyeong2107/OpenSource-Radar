@@ -1,4 +1,5 @@
 .research-desk > .lab-toolbar { justify-content: space-between; }
+.research-desk .lab-mode { order: 0; margin-inline-start: 0; }
 .research-columns { display: grid; grid-template-columns: minmax(135px, .22fr) minmax(0,1fr); }
 .research-filters {
   min-width: 0; display: grid; align-content: start; gap: 13px; padding: 15px;

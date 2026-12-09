@@ -59,7 +59,9 @@ function header(title,desc="",actions="") {
   return `<div class="page-head"><div><h1>${esc(title)}</h1>${desc ? `<p>${esc(desc)}</p>` : ""}</div>${actions ? `<div class="actions">${actions}</div>` : ""}</div>`;
 }
 function nav() {
-  $("#navigation").innerHTML=pages.map(([group,items])=>`<div class="nav-group"><span class="nav-label">${group}</span>${items.filter(([url])=>isOwner||!ownerViews.has(url)).map(([url,label,icon])=>`<a class="nav-link" href="${url}" ${location.pathname===url ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[icon]}"></path></svg>${label}</a>`).join("")}</div>`).join("");
+  const path=location.pathname;
+  const section=path.startsWith("/reports/")?"/reports":path;
+  $("#navigation").innerHTML=pages.map(([group,items])=>`<div class="nav-group"><span class="nav-label">${group}</span>${items.filter(([url])=>isOwner||!ownerViews.has(url)).map(([url,label,icon])=>`<a class="nav-link" href="${url}" ${section===url ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[icon]}"></path></svg>${label}</a>`).join("")}</div>`).join("");
 }
 function trend(p,metric) {
   const point=p.growth?.[metric], now=Date.now();

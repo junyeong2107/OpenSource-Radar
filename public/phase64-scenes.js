@@ -163,12 +163,14 @@ export function setupScenes(mount) {
     wheelMode = "content";
   }
   app.addEventListener("wheel", event => {
-    if (!event.target.closest("[data-scene-shift]")) markContentWheel(event);
+    if (!event.defaultPrevented) markContentWheel(event);
   }, {passive:true});
 
   function onSceneWheel(event) {
     if (event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-    if (blocksNavigation(event.target)) {
+    const scrollableRail = event.currentTarget === rail && !event.target.closest("[data-scene-shift]") &&
+      (rail.scrollHeight > rail.clientHeight + 1 || rail.scrollWidth > rail.clientWidth + 1);
+    if (blocksNavigation(event.target) || scrollableRail) {
       markContentWheel(event);
       return;
     }
@@ -188,7 +190,7 @@ export function setupScenes(mount) {
     wheelMode = "used";
     step(Math.sign(wheelDistance), false);
   }
-  for (const region of [intro, railJump, jump]) region.addEventListener("wheel", onSceneWheel, {passive:false});
+  for (const region of [intro, rail, jump]) region?.addEventListener("wheel", onSceneWheel, {passive:false});
 
   document.addEventListener("keydown", event => {
     const target = event.target;
