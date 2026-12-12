@@ -44,16 +44,18 @@ function localDateConditions(filter, params, key, column) {
   }
 }
 function searchIn(expression) {
-  return `instr(lower(coalesce(${expression},'')), lower(?)) > 0`;
+  return `NOT EXISTS (SELECT 1 FROM json_each(?) term
+    WHERE instr(lower(coalesce(${expression},'')), lower(term.value)) = 0)`;
 }
+const searchTerms = value => JSON.stringify(value.trim().split(/\s+/u));
 const projectWords = "(SELECT group_concat(value,' ') FROM json_each(p.data) WHERE type='text')";
 function projectConditions(params,{includeText=true, includeReportDates=true}={}) {
   const f=conditionSet();
   const text=params.get("q")?.trim();
-  if (includeText && text) f.add(searchIn(projectWords),text);
+  if (includeText && text) f.add(searchIn(projectWords),searchTerms(text));
   for (const key of [...projectTextFields,"feature"]) {
     const value=params.get(key)?.trim();
-    if (value) f.add(searchIn(json(key==="feature"?"summary":key)),value);
+    if (value) f.add(searchIn(json(key==="feature"?"summary":key)),searchTerms(value));
   }
   for (const [key,[column,op]] of Object.entries(numericFilters)) {
     const value=params.get(key);
@@ -164,19 +166,26 @@ async function projectsPage(db, params) {
   ]);
   return {...pageRows(rows.results,page,r=>previewProject(r,full,previewFields)),total:count.results[0].total};
 }
+function linkedSearch(filter, text, fields, linked, projectFilter, linkedFields) {
+  const criteria=projectFilter.where().replace(/^WHERE /," AND ");
+  if (criteria) filter.add(`EXISTS (${linked}${criteria})`,...projectFilter.args);
+  if (text) {
+    const terms=searchTerms(text);
+    filter.add(`(${searchIn(fields)} OR EXISTS (${linked}${criteria} AND ${searchIn(linkedFields)}))`,
+      terms,...projectFilter.args,terms);
+  }
+}
 function reportsFilter(params) {
   const f=conditionSet();
   localDateConditions(f,params,"report","r.published_at");
   if (params.get("type")) f.add(`${json("type","r") }=?`,params.get("type"));
   const text=params.get("q")?.trim();
-  const match=searchIn(`${json("title","r")}||' '||${json("summary","r")}||' '||coalesce((SELECT group_concat(value,' ') FROM json_each(r.data,'$.projects')),'')`);
-  if (params.get("view")==="search") {
-    const linked = "SELECT 1 FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id";
-    const p=projectConditions(params,{includeText:false,includeReportDates:false});
-    const criteria=p.where().replace(/^WHERE /," AND ");
-    if (criteria) f.add(`EXISTS (${linked}${criteria})`,...p.args);
-    if (text) f.add(`(${match} OR EXISTS (${linked} AND ${searchIn(projectWords)}))`,text,text);
-  } else if (text) f.add(match,text);
+  const linked="SELECT 1 FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id";
+  const combined=params.get("view")==="search";
+  const projects=combined ? projectConditions(params,{includeText:false,includeReportDates:false}) : conditionSet();
+  const fields=["title","summary","body"].map(key=>`coalesce(${json(key,"r")},'')`);
+  if (!projects.where()) fields.push("coalesce((SELECT group_concat(value,' ') FROM json_each(r.data,'$.projects')),'')");
+  linkedSearch(f,text,fields.join("||' '||"),linked,projects,combined ? projectWords : "p.repo");
   return f;
 }
 async function reportsPageData(db, params) {
@@ -192,7 +201,9 @@ async function ideasPageData(db, params) {
   const page=paging(params,"ideaPage"), f=conditionSet();
   for (const key of ["type","status"]) if (params.get(key)) f.add(`${json(key,"i") }=?`,params.get(key));
   const text=params.get("q")?.trim();
-  if (text) f.add(searchIn(`${json("title","i")}||' '||${json("body","i")}`),text);
+  const fields=`coalesce(${json("title","i")},'')||' '||coalesce(${json("body","i")},'')`;
+  const linked="SELECT 1 FROM projects p WHERE p.id IN (SELECT value FROM json_each(i.data,'$.projectIds'))";
+  linkedSearch(f,text,fields,linked,projectConditions(params,{includeText:false}),"p.repo");
   const rows=await all(db,`SELECT i.data FROM ideas i ${f.where()} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`,...f.args,page.size+1,page.offset);
   const result=pageRows(rows,page);
   return {...result,projects:await projectNames(db,result.items.flatMap(i=>i.projectIds))};

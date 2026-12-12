@@ -72,11 +72,17 @@ export function mountDiscovery(root) {
   const next = footer.querySelector('[data-lab-page="next"]');
   const all = root.querySelector("[data-lab-all]");
   const size = 8;
-  let view = "latest";
-  let query = "";
+  const saved = history.state?.discoverySearch;
+  let view = Object.hasOwn(discoveryViews, saved?.view) && (owner || saved.view !== "watchlist") ? saved.view : "latest";
+  let query = saved?.query ?? "";
+  form.elements.q.value = query;
   let request;
 
   async function show(page = 1) {
+    history.replaceState({...history.state, discoverySearch:{view, query, page}}, "");
+    for (const button of root.querySelectorAll("[data-lab-view]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.labView === view));
+    }
     request?.abort();
     const current = new AbortController();
     request = current;
@@ -119,7 +125,6 @@ export function mountDiscovery(root) {
     const button = event.target.closest("[data-lab-view]");
     if (!button || button.dataset.labView === view) return;
     view = button.dataset.labView;
-    for (const entry of root.querySelectorAll("[data-lab-view]")) entry.setAttribute("aria-pressed", String(entry === button));
     query = form.elements.q.value.trim();
     show();
   });
@@ -134,5 +139,5 @@ export function mountDiscovery(root) {
       show();
     }
   });
-  return show();
+  return show(saved?.page);
 }

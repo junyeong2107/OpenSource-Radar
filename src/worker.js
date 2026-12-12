@@ -593,7 +593,7 @@ export default {
         fail("사이트 소유자만 이용할 수 있습니다.",403);
       }
       if (!isOwner && (ownerReads.has(path) || /^\/api\/ideas\/[^/]+\/history$/.test(path)
-        || (["/api/projects","/api/reports"].includes(path) &&
+        || (["/api/projects","/api/reports","/api/ideas"].includes(path) &&
           (url.searchParams.has("watch") || url.searchParams.get("view")==="watchlist")))) {
         fail("사이트 소유자만 이용할 수 있습니다.",403);
       }

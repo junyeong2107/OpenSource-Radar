@@ -60,14 +60,23 @@ export async function mountWorkspace(root) {
   const records = {reports:[], ideas:[]};
   const failed = new Set();
   const projects = new Map();
-  let tab = "all";
+  const saved = history.state?.archiveSearch;
+  let tab = Object.hasOwn(tabs, saved?.tab) ? saved.tab : "all";
+  let selectedProject = saved?.project ?? "";
+  for (const key of ["q", "status", "period"]) search.elements[key].value = saved?.[key] ?? "";
+
+  function rememberSearch() {
+    const {q, status, period} = search.elements;
+    history.replaceState({...history.state, archiveSearch:{tab, q:q.value, status:status.value,
+      period:period.value, project:selectedProject}}, "");
+  }
 
   function render() {
     const {q, status, period, project} = search.elements;
-    const query = q.value.trim().toLocaleLowerCase("ko");
+    const terms = q.value.trim().toLocaleLowerCase("ko").split(/\s+/u);
     const projectId = project.value;
     const cutoff = period.value ? Date.now() - Number(period.value) * 86_400_000 : -Infinity;
-    const matches = (text, date, ids) => (!query || text.toLocaleLowerCase("ko").includes(query)) &&
+    const matches = (text, date, ids) => terms.every(term => text.toLocaleLowerCase("ko").includes(term)) &&
       (cutoff === -Infinity || Date.parse(date) >= cutoff) && (!projectId || ids.includes(projectId));
     const reports = records.reports.filter(item => {
       const links = item.linkedProjects ?? [];
@@ -79,6 +88,9 @@ export async function mountWorkspace(root) {
     reportGroup.hidden = !["all", "reports"].includes(tab);
     ideaGroup.hidden = tab === "reports";
     status.disabled = tab === "reports";
+    for (const button of root.querySelectorAll("[data-archive-tab]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.archiveTab === tab));
+    }
     function fill(kind, grid, items, format) {
       if (grid.getAttribute("aria-busy") === "true") grid.innerHTML = '<p class="archive-state">자료를 불러오는 중입니다.</p>';
       else if (failed.has(kind)) grid.innerHTML = `<p class="archive-state">자료를 불러오지 못했습니다. <button type="button" data-archive-retry="${kind}">다시 시도</button></p>`;
@@ -96,11 +108,10 @@ export async function mountWorkspace(root) {
     try {
       const data = await load(path);
       records[kind] = data.items;
-      const current = search.elements.project.value;
       const related = kind === "reports" ? data.items.flatMap(item => item.linkedProjects ?? []) : data.projects;
       for (const {id, repo} of related) projects.set(id, repo);
       search.elements.project.replaceChildren(new Option("프로젝트 · 전체", ""), ...[...projects].sort((a,b) => a[1].localeCompare(b[1])).map(([id, repo]) => new Option(repo,id)));
-      search.elements.project.value = current;
+      search.elements.project.value = projects.has(selectedProject) ? selectedProject : "";
     } catch {
       failed.add(kind);
     } finally {
@@ -119,10 +130,14 @@ export async function mountWorkspace(root) {
       return;
     }
     tab = button.dataset.archiveTab;
-    for (const option of root.querySelectorAll("[data-archive-tab]")) option.setAttribute("aria-pressed", String(option === button));
+    rememberSearch();
     render();
   });
-  search.addEventListener("submit", event => { event.preventDefault(); render(); });
-  search.addEventListener("input", render);
+  search.addEventListener("submit", event => event.preventDefault());
+  search.addEventListener("input", event => {
+    if (event.target === search.elements.project) selectedProject = event.target.value;
+    rememberSearch();
+    render();
+  });
   await Promise.all(Object.entries(sources).map(([kind, source]) => refresh(kind, ...source)));
 }

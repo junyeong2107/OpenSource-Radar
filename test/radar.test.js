@@ -185,6 +185,43 @@ test("서버 필터, 페이지 경계, 보고서 검색, 아이디어·실행 �
   assert.equal((await call(db,"/api/runs")).data.lastSuccess.id,"qa-run");
 });
 
+test("검색 공백과 본문, 연결된 프로젝트의 검색어·필터 조합", async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  const java="qa-search/Java-Bridge", python="qa-search/Python-Scanner";
+  const saved=await call(db,"/api/write",{
+    schemaVersion:1,requestId:"search-069",
+    projects:[
+      {repo:java,language:"Java",category:"데이터 처리",summary:"한글 레이더 분석"},
+      {repo:python,language:"Python",category:"수집"},
+    ],
+    reports:[
+      {id:"mixed",type:"deep",publishedAt:past,title:"연구 결과",body:"본문 전용 단어",projects:[java,python]},
+      {id:"java-only",type:"deep",publishedAt:past,title:"Java Bridge 확인",projects:[java]},
+    ],
+    ideas:[
+      {id:"java-idea",title:"통합 연구",type:"application",projects:[java]},
+      {id:"python-idea",title:"통합 연구",type:"application",projects:[python]},
+    ],
+  });
+  assert.equal(saved.res.status,200,JSON.stringify(saved.data));
+  const find=async(path,filters)=>{
+    const response=await call(db,path+"?"+new URLSearchParams(filters));
+    assert.equal(response.res.status,200,JSON.stringify(response.data));
+    return response.data.items.map(x=>x.repo??x.id).sort();
+  };
+  assert.deepEqual(await find("/api/projects",{q:"  jAVA-brid  ",language:"JAVA",category:"데이터"}),[java]);
+  assert.deepEqual(await find("/api/projects",{q:"한글   레이더",language:"Java"}),[java]);
+  assert.deepEqual(await find("/api/projects",{q:"한글 레이더",language:"Python"}),[]);
+  assert.deepEqual(await find("/api/reports",{q:"본문 전용"}),["mixed"]);
+  assert.deepEqual(await find("/api/reports",{view:"search",q:"Python-Scan",language:"Java"}),[]);
+  assert.deepEqual(await find("/api/reports",{view:"search",q:"파이썬",language:"Java"}),[]);
+  assert.deepEqual(await find("/api/reports",{view:"search",q:"jAVA-BRID",language:"Java"}),["java-only","mixed"]);
+  assert.deepEqual(await find("/api/ideas",{q:"통합   연구",type:"application",language:"Java",category:"데이터"}),["java-idea"]);
+  assert.deepEqual(await find("/api/ideas",{q:"python-scan",language:"Java"}),[]);
+  assert.deepEqual(await find("/api/ideas",{q:"python-scan",type:"application"}),["python-idea"]);
+});
+
 test("성장 기간 메타데이터, 2시간 경계, 0과 관측 부족을 구별", async t=>{
   const db=binding(":memory:");
   t.after(()=>db.close());
@@ -309,7 +346,7 @@ test("공개 열람과 소유자 관리 권한을 서버에서 분리", async t 
     assert.doesNotMatch(home.data,/<html lang="ko" data-radar-owner/);
     assert.equal((await call(db,"/api/projects",undefined,visitor)).res.status,200);
     assert.equal((await call(db,"/api/reports/qa-report",undefined,visitor)).res.status,200);
-    for (const path of ["/api/backup","/api/state","/api/runs","/api/status","/api/projects?view=watchlist","/api/reports?view=search&watch=yes","/integration.md"]) {
+    for (const path of ["/api/backup","/api/state","/api/runs","/api/status","/api/projects?view=watchlist","/api/reports?view=search&watch=yes","/api/ideas?watch=yes","/integration.md"]) {
       assert.equal((await call(db,path,undefined,visitor)).res.status,403,path);
     }
     assert.equal((await call(db,"/api/write",sample,visitor)).res.status,403);
