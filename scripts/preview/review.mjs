@@ -283,6 +283,10 @@ async function verifyScroll(page) {
 }
 
 async function spotlight(page, path) {
+  await page.waitForFunction(target=>
+    document.querySelector('.workspace-rail a[aria-current="page"]')?.getAttribute('href')===target &&
+    !document.body.hasAttribute('data-scene-transition') &&
+    !document.querySelector('#content[aria-busy=true]'),path);
   const sequence=path.startsWith('/#');
   if(sequence){
     const name=path.slice(2);
