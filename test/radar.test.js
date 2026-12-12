@@ -222,6 +222,74 @@ test("검색 공백과 본문, 연결된 프로젝트의 검색어·필터 조�
   assert.deepEqual(await find("/api/ideas",{q:"python-scan",type:"application"}),["python-idea"]);
 });
 
+test("공개 보고서의 신규 저장에서 운영 기록과 인증 자료를 거부한다",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  const report={id:"safe-public-report",type:"deep",publishedAt:past,title:"공개 기술 분석",
+    summary:"24시간·7일 표본과 원본 릴리스를 대조했다.",
+    body:"브라우저 워커 재기동과 반복 실행을 비교했다. 표본 부족으로 성장률은 보류했다.",
+    sources:[{label:"프로젝트 원문",url:"https://github.com/example/repo"}]};
+  const unsafe=[
+    {body:"조사 방법\n\n직전 정상 예약 회차를 이어 분석했다."},
+    {summary:"운영 증거: 재전송 결과 repeated:true"},
+    {title:"schedulerRunId: test-internal-run"},
+    {body:"GitHub 커넥터 12회, 웹 검색 도구 호출 3회."},
+    {sources:[{label:"실행 원본",url:"https://chatgpt.com/c/test-private-run"}]},
+    {sources:[{label:"원본",url:"https://example.org/source?access_token=synthetic-secret"}]},
+  ];
+  for (const [index,change] of unsafe.entries()) {
+    const id="blocked-report-"+index;
+    const payload={schemaVersion:1,requestId:id,reports:[{...report,id,...change}]};
+    const response=await call(db,"/api/write",payload);
+    assert.equal(response.res.status,400,id);
+    assert.doesNotMatch(JSON.stringify(response.data),/synthetic-secret|test-internal-run/);
+    assert.equal((await call(db,"/api/reports/"+id,undefined,null)).res.status,404);
+  }
+  const payload={schemaVersion:1,requestId:"blocked-mcp-report",reports:[{...report,body:"requestId = synthetic-run"}]};
+  const mcp=(await call(db,"/mcp",{jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"radar_write",arguments:payload}})).data;
+  assert.equal(mcp.result.isError,true);
+  assert.equal((await call(db,"/api/write",{schemaVersion:1,requestId:"publish-safe",reports:[report]})).res.status,200);
+  for (const viewer of [null,testOwner]) {
+    const detail=await call(db,"/api/reports/"+report.id,undefined,viewer);
+    assert.equal(detail.data.body,report.body);
+    assert.deepEqual(detail.data.sources,report.sources);
+  }
+});
+
+test("기존 보고서의 공개 상세와 검색에서 실행 기록을 가리고 원본 백업은 유지한다",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  const publicText="📘 공개 연구 근거";
+  const privateText="SYNTHETIC-OPERATION-ONLY";
+  const body=publicText+" ".repeat(49-Array.from(publicText).length)+privateText+
+    " ".repeat(118-privateText.length)+"별도 검증 근거"+" ".repeat(737-"별도 검증 근거".length);
+  const sources=[{label:"공개 출처",url:"https://github.com/example/public"}];
+  const daily={id:"daily-20261207",type:"daily",publishedAt:"2026-12-07T06:00:13.000Z",
+    title:"공개 연구",summary:"자료 범위",body,sources,projects:[]};
+  const admin={...daily,id:"phase04-integration-20261207",publishedAt:"2026-12-07T06:07:23.550Z",summary:privateText};
+  for(const report of [daily,admin]){
+    db.prepare("INSERT INTO reports VALUES (?,?,?)").bind(report.id,report.publishedAt,JSON.stringify(report)).run();
+  }
+  for(const viewer of [null,testOwner]){
+    const detail=await call(db,"/api/reports/"+daily.id,undefined,viewer);
+    assert.equal(detail.res.status,200);
+    assert.equal(detail.data.id,daily.id);
+    assert.match(detail.data.body,/공개 연구 근거.*별도 검증 근거/);
+    assert.doesNotMatch(JSON.stringify(detail.data),new RegExp(privateText));
+    assert.deepEqual(detail.data.sources,sources);
+    const list=await call(db,"/api/reports",undefined,viewer);
+    assert.equal(list.data.items.find(r=>r.id===admin.id).summary,"");
+    for (const suffix of ["","&view=search","&view=workspace"]){
+      assert.equal((await call(db,"/api/reports?q="+privateText+suffix,undefined,viewer)).data.items.length,0);
+      assert.deepEqual((await call(db,"/api/reports?q="+encodeURIComponent("별도 검증 근거")+suffix,undefined,viewer)).data.items.map(r=>r.id),[daily.id]);
+    }
+  }
+  assert.equal((await call(db,"/api/backup",undefined,null)).res.status,403);
+  const backup=await call(db,"/api/backup");
+  assert.equal(backup.res.status,200);
+  assert.ok(backup.data.tables.reports.some(row=>row.id===daily.id&&JSON.parse(row.data).body===body));
+});
+
 test("성장 기간 메타데이터, 2시간 경계, 0과 관측 부족을 구별", async t=>{
   const db=binding(":memory:");
   t.after(()=>db.close());

@@ -285,6 +285,7 @@ async function write(db, input) {
       const old = reportRows.get(n.id);
       if (old && !same(rowData(old),n)) fail("기존 보고서는 수정할 수 없습니다. 새 보고서 ID를 사용해 주세요.",409);
       if (old) continue;
+      validatePublicReport(n);
       if (n.revisionOf && !n.logicalKey) fail("보고서 판본에는 동일 주제 키가 필요합니다.");
       if (n.logicalKey) {
         if (reportTopics.has(n.logicalKey)) fail("한 요청에서 같은 주제의 보고서는 한 판본만 등록할 수 있습니다.",409);
@@ -437,7 +438,8 @@ async function projectDetail(db, projectId, params, isOwner) {
 }
 async function reportDetail(db, reportId) {
   const [r,p] = await db.batch([
-    db.prepare("SELECT data FROM reports WHERE id=?").bind(reportId),
+    db.prepare(`SELECT json_set(r.data,'$.summary',${publicReportSummary},'$.body',${publicReportBody}) AS data
+      FROM reports r WHERE r.id=?`).bind(reportId),
     db.prepare("SELECT p.data FROM projects p JOIN report_projects l ON p.id=l.project_id WHERE l.report_id=?").bind(reportId),
   ]);
   if (!r.results.length) fail("보고서를 찾을 수 없습니다.",404);

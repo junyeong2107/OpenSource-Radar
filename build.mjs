@@ -53,6 +53,7 @@ for (const path of Object.keys(assets).filter(path=>path.startsWith("/phase64")|
   asset.push('"' + createHash("sha256").update(asset[1]).digest("hex") + '"');
 }
 const source = await readFile(new URL("./src/worker.js", import.meta.url), "utf8");
+const publication = await readFile(new URL("./src/report-publication.js", import.meta.url), "utf8");
 const queries = await readFile(new URL("./src/queries.js", import.meta.url), "utf8");
 await mkdir("dist/server", { recursive: true });
-await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n" + queries + "\n" + source);
+await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n" + publication + "\n" + queries + "\n" + source);
