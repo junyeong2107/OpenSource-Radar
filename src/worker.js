@@ -405,16 +405,18 @@ async function projectDetail(db, projectId, params, isOwner) {
     growth: "SELECT at,stars,forks FROM growth WHERE project_id=? ORDER BY at DESC",
     history: "SELECT at,data FROM project_revisions WHERE project_id=? ORDER BY at DESC,id DESC",
     evaluations: "SELECT at,data FROM evaluations WHERE project_id=? ORDER BY at DESC,id DESC",
-    reports: `SELECT ${reportPreview} FROM reports r JOIN report_projects l ON r.id=l.report_id WHERE l.project_id=? ORDER BY r.published_at DESC,r.id`,
+    reports: `${publicReportsCte} SELECT ${reportPreview} FROM public_reports r JOIN report_projects l ON r.id=l.report_id WHERE l.project_id=? ORDER BY r.published_at DESC,r.id`,
     relationHistory: "SELECT at,project_id,related_id,data FROM relation_revisions WHERE (project_id=? OR related_id=?) ORDER BY at DESC,id DESC",
   };
   const keys=Object.keys(sections).filter(key=>isOwner || (key!=="history" && key!=="relationHistory"));
   const relationPage=paging(params,"optionsPage",20);
   const pages=Object.fromEntries(keys.map(key=>[key,paging(params,key+"Page",20)]));
+  const reportArgs=await publicReportArgs(db);
   const [p,relations,...results]=await db.batch([
     db.prepare("SELECT data,updated_at FROM projects WHERE id=?").bind(projectId),
     db.prepare(relationOptions("WHERE (project_id=? OR related_id=?)")+" ORDER BY project_id,related_id,title LIMIT ? OFFSET ?").bind(projectId,projectId,projectId,projectId,relationPage.size+1,relationPage.offset),
-    ...keys.map(key=>db.prepare(sections[key]+" LIMIT ? OFFSET ?").bind(...(key==="relationHistory"?[projectId,projectId]:[projectId]),pages[key].size+1,pages[key].offset)),
+    ...keys.map(key=>db.prepare(sections[key]+" LIMIT ? OFFSET ?").bind(
+      ...(key==="reports"?reportArgs:[]),projectId,...(key==="relationHistory"?[projectId]:[]),pages[key].size+1,pages[key].offset)),
   ]);
   const project=p.results[0];
   if (!project) fail("프로젝트를 찾을 수 없습니다.",404);
@@ -438,12 +440,12 @@ async function projectDetail(db, projectId, params, isOwner) {
 }
 async function reportDetail(db, reportId) {
   const [r,p] = await db.batch([
-    db.prepare(`SELECT json_set(r.data,'$.summary',${publicReportSummary},'$.body',${publicReportBody}) AS data
-      FROM reports r WHERE r.id=?`).bind(reportId),
+    db.prepare("SELECT id,published_at,data FROM reports WHERE id=?").bind(reportId),
     db.prepare("SELECT p.data FROM projects p JOIN report_projects l ON p.id=l.project_id WHERE l.report_id=?").bind(reportId),
   ]);
-  if (!r.results.length) fail("보고서를 찾을 수 없습니다.",404);
-  return {...rowData(r.results[0]), linkedProjects:p.results.map(rowData).map(({id,repo}) => ({id,repo}))};
+  const report=r.results.length ? await publicReport(r.results[0]) : null;
+  if (!report) fail("보고서를 찾을 수 없습니다.",404);
+  return {...report, linkedProjects:p.results.map(rowData).map(({id,repo}) => ({id,repo}))};
 }
 async function backup(db) {
   const sets = await db.batch(Object.entries(tables).map(([table,cols]) => db.prepare(

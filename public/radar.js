@@ -618,14 +618,16 @@ async function executeExport(type) {
     sections=p.map(v=>({title:v.repo,fields:[...keys.map(k=>[namedColumns[k],plain(k,v[k])]),...extra.map((k,i)=>[k,other(v)[i]])]}));
   } else {
     const single=exportMode==="report";
-    title=single?activeDetail.title:"기간별 종합 보고서";
-    const items=single?[activeDetail]:[];
-    if(!single) {
+    const items=[];
+    if(single) {
+      items.push(await api(urlFor("api/reports",activeDetail.id)));
+    } else {
       const previews=await allPages("/api/reports",query());
       for(let i=0;i<previews.length;i+=6) {
         items.push(...await Promise.all(previews.slice(i,i+6).map(r=>api("/api/reports/"+encodeURIComponent(r.id)))));
       }
     }
+    title=single?items[0].title:"기간별 종합 보고서";
     const columns=["고유 ID","작성 시각","종류","제목","요약","본문","관련 프로젝트","출처","상세 주소"];
     const records=items.map(r=>[r.id,dateText(r.publishedAt),reportLabels[r.type],r.title,r.summary,r.body,r.linkedProjects.map(p=>p.repo).join(", "),
       r.sources.map(s=>s.label+" "+s.url).join("\n"),location.origin+urlFor("reports",r.id)]);

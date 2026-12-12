@@ -3,9 +3,7 @@ const freshnessMs = 7200000;
 const growthPeriods = new Map([[1,2],[7,12],[30,24]]);
 const json = (key, alias="p") => `json_extract(${alias}.data,'$.${key}')`;
 const hasText = keys => keys.map(key => `coalesce(${json(key)},'') <> ''`).join(" OR ");
-const publicReportSummary = publicReportText("summary");
-const publicReportBody = publicReportText("body");
-const reportPreview = `json_set(json_remove(r.data,'$.body','$.sources'),'$.summary',${publicReportSummary}) AS data`;
+const reportPreview = "json_remove(r.data,'$.body','$.sources') AS data";
 const projectPreview = ["id","repo","summary","category","language","stars","forks","score","firstPublicAt"];
 const technicalFields = ["technicalValue","coreTechnologies","codeStructure","algorithms","modules","libraries","performance","security","scoreReason"];
 const researchFields = ["applications","crossDomain","algorithmReuse","featureExpansion","optimization","serviceImprovement","productRedesign","koreanMarket"];
@@ -185,7 +183,7 @@ function reportsFilter(params) {
   const linked="SELECT 1 FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id";
   const combined=params.get("view")==="search";
   const projects=combined ? projectConditions(params,{includeText:false,includeReportDates:false}) : conditionSet();
-  const fields=[json("title","r"),publicReportSummary,publicReportBody].map(column=>`coalesce(${column},'')`);
+  const fields=["title","summary","body"].map(key=>`coalesce(${json(key,"r")},'')`);
   if (!projects.where()) fields.push("coalesce((SELECT group_concat(value,' ') FROM json_each(r.data,'$.projects')),'')");
   linkedSearch(f,text,fields.join("||' '||"),linked,projects,combined ? projectWords : "p.repo");
   return f;
@@ -195,8 +193,9 @@ async function reportsPageData(db, params) {
   const workspace=params.get("view")==="workspace";
   const projectLinks=workspace ? `,(SELECT json_group_array(json_object('id',p.id,'repo',p.repo))
     FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id) AS links` : "";
-  const rows=await all(db,`SELECT ${reportPreview}${projectLinks} FROM reports r ${f.where()}
-    ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`,...f.args,page.size+1,page.offset);
+  const reportArgs=await publicReportArgs(db);
+  const rows=await all(db,`${publicReportsCte} SELECT ${reportPreview}${projectLinks} FROM public_reports r ${f.where()}
+    ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`,...reportArgs,...f.args,page.size+1,page.offset);
   return pageRows(rows,page,workspace ? row=>({...rowData(row),linkedProjects:JSON.parse(row.links)}) : rowData);
 }
 async function ideasPageData(db, params) {

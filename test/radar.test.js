@@ -227,13 +227,22 @@ test("공개 보고서의 신규 저장에서 운영 기록과 인증 자료를 
   t.after(()=>db.close());
   const report={id:"safe-public-report",type:"deep",publishedAt:past,title:"공개 기술 분석",
     summary:"24시간·7일 표본과 원본 릴리스를 대조했다.",
-    body:"브라우저 워커 재기동과 반복 실행을 비교했다. 표본 부족으로 성장률은 보류했다.",
+    body:"브라우저 워커 재기동과 반복 실행을 비교했다. 공개 CI는 매시 정각 예약 실행을 지원하며 테스트에서 GitHub API를 12회 요청했다. 예시 스키마의 publication: pending 필드와 requestId의 중복 방지를 설명했다. 표본 부족으로 성장률은 보류했다.",
     sources:[{label:"프로젝트 원문",url:"https://github.com/example/repo"}]};
   const unsafe=[
     {body:"조사 방법\n\n직전 정상 예약 회차를 이어 분석했다."},
     {summary:"운영 증거: 재전송 결과 repeated:true"},
     {title:"schedulerRunId: test-internal-run"},
     {body:"GitHub 커넥터 12회, 웹 검색 도구 호출 3회."},
+    {body:"**자동화 기록**\n저장 결과는 관리자 기록을 참고."},
+    {body:"GitHub 커넥터를 총 39번 호출했고 별도 자료를 대조했다."},
+    {body:"운영 자동화 전체 실행 시간은 측정값으로 기록했다."},
+    {body:"예약·수동 회차 반영 후 저장 결과를 대조했다."},
+    {body:"저장 전 기준선은 기존 운영 자료다."},
+    {body:"요청 식별자 = synthetic-run"},
+    {body:"Work scheduler log: retry required"},
+    {summary:"[예약 회차 상태]\n실행 결과를 이전 회차와 대조했다."},
+    {body:"기존 자동화의 한국 시간 매시 정각 예약을 확인했다."},
     {sources:[{label:"실행 원본",url:"https://chatgpt.com/c/test-private-run"}]},
     {sources:[{label:"원본",url:"https://example.org/source?access_token=synthetic-secret"}]},
   ];
@@ -256,32 +265,33 @@ test("공개 보고서의 신규 저장에서 운영 기록과 인증 자료를 
   }
 });
 
-test("기존 보고서의 공개 상세와 검색에서 실행 기록을 가리고 원본 백업은 유지한다",async t=>{
+test("동일 길이로 변경된 기존 보고서를 모든 공개 조회에서 제외하고 소유자 원본을 보존한다",async t=>{
   const db=binding(":memory:");
   t.after(()=>db.close());
-  const publicText="📘 공개 연구 근거";
   const privateText="SYNTHETIC-OPERATION-ONLY";
-  const body=publicText+" ".repeat(49-Array.from(publicText).length)+privateText+
-    " ".repeat(118-privateText.length)+"별도 검증 근거"+" ".repeat(737-"별도 검증 근거".length);
+  const body=privateText+" ".repeat(904-privateText.length);
   const sources=[{label:"공개 출처",url:"https://github.com/example/public"}];
   const daily={id:"daily-20261207",type:"daily",publishedAt:"2026-12-07T06:00:13.000Z",
     title:"공개 연구",summary:"자료 범위",body,sources,projects:[]};
   const admin={...daily,id:"phase04-integration-20261207",publishedAt:"2026-12-07T06:07:23.550Z",summary:privateText};
+  const repo=sample.projects[0].repo;
+  const saved=await call(db,"/api/write",{...sample,requestId:"report-linked"});
+  assert.equal(saved.res.status,200);
+  const project=(await call(db,"/api/projects?repo="+encodeURIComponent(repo))).data.items[0];
   for(const report of [daily,admin]){
     db.prepare("INSERT INTO reports VALUES (?,?,?)").bind(report.id,report.publishedAt,JSON.stringify(report)).run();
+    db.prepare("INSERT INTO report_projects VALUES (?,?)").bind(report.id,project.id).run();
   }
   for(const viewer of [null,testOwner]){
     const detail=await call(db,"/api/reports/"+daily.id,undefined,viewer);
-    assert.equal(detail.res.status,200);
-    assert.equal(detail.data.id,daily.id);
-    assert.match(detail.data.body,/공개 연구 근거.*별도 검증 근거/);
+    assert.equal(detail.res.status,404);
     assert.doesNotMatch(JSON.stringify(detail.data),new RegExp(privateText));
-    assert.deepEqual(detail.data.sources,sources);
     const list=await call(db,"/api/reports",undefined,viewer);
-    assert.equal(list.data.items.find(r=>r.id===admin.id).summary,"");
+    assert.deepEqual(list.data.items.map(r=>r.id),["qa-report"]);
+    const linked=await call(db,"/api/projects/"+project.id,undefined,viewer);
+    assert.deepEqual(linked.data.reports.map(r=>r.id),["qa-report"]);
     for (const suffix of ["","&view=search","&view=workspace"]){
       assert.equal((await call(db,"/api/reports?q="+privateText+suffix,undefined,viewer)).data.items.length,0);
-      assert.deepEqual((await call(db,"/api/reports?q="+encodeURIComponent("별도 검증 근거")+suffix,undefined,viewer)).data.items.map(r=>r.id),[daily.id]);
     }
   }
   assert.equal((await call(db,"/api/backup",undefined,null)).res.status,403);
