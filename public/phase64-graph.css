@@ -125,6 +125,26 @@
   line-height: 1.24;
 }
 
+.graph-node .graph-project-title { display: block; min-width: 0; }
+.graph-project-owner {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #d7c9e5;
+  font-size: .72rem;
+  font-weight: 560;
+}
+.graph-project-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: .86rem;
+  line-height: 1.17;
+}
+
 .graph-node[data-node-kind="project"] { border-top: 3px solid #b5a1d7; background: linear-gradient(145deg,#363048,#232436); }
 .graph-node[data-node-kind="technology"] { border-radius: 18px 8px; border-color: #7c7398; }
 .graph-node[data-node-kind="stage"] { border-left: 3px solid #8b80a9; border-radius: 12px 5px 5px 12px; }
@@ -154,7 +174,7 @@
 }
 
 .graph-wire-label { pointer-events: all; cursor: pointer; }
-.graph-label-leader { color: #a092b7; pointer-events: none; }
+.graph-label-leader { color: #a092b7; opacity: .75; pointer-events: none; }
 .graph-wire-label rect { fill: #30283e; stroke: #ad98bf; stroke-width: 1px; }
 .graph-wire-label text { fill: #faf4ff; font-family: inherit; font-size: 12px; font-weight: 650; pointer-events: none; }
 .graph-edge:is([aria-pressed="true"],:hover,:focus-visible) .graph-wire-label rect { stroke: #dec9f3; fill: #40324c; }

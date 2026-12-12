@@ -1,11 +1,11 @@
 import {exportRecords} from "/export.js";
-import {animatePageEntry, navigateAcrossPages, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+import {animatePageEntry, createScrollMemory, keyboardClick, navigateAcrossPages, routeKey, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
 
 const isOwner=document.documentElement.hasAttribute("data-radar-owner");
 import { renderFolder, reportType } from "/phase64-documents.js";
 
 const ownerViews=new Set(["/dashboard","/operations","/watchlist"]);
-const ownerActions=new Set(["create","new-project","edit-project","new-report","new-idea","edit-idea","new-relation","toggle-watch","idea-history","restore"]);
+const ownerActions=new Set(["create","new-project","edit-project","edit-evaluation","new-report","new-idea","edit-idea","new-relation","toggle-watch","idea-history","restore"]);
 
 const pages = [
   ["현황",[["/dashboard","통합 대시보드","grid"],["/new","신규 오픈소스","add"],["/trending","인기 급상승 오픈소스","trend"],["/underrated","저평가 오픈소스","diamond"]]],
@@ -17,7 +17,10 @@ const reportLabels={daily:"일간",weekly:"주간",monthly:"월간",urgent:"긴�
 const ideaLabels={application:"응용",combination:"결합",monetization:"수익화",development:"개발"};
 const statusLabels={pending:"검토 대기",review:"검토 중",candidate:"개발 후보",building:"개발 진행",hold:"보류",excluded:"제외"};
 const evaluationLabels={technical:"기술적 가치",growth:"신규성·성장",application:"응용",monetization:"수익화",soloFit:"1인 개발 적합성",differentiation:"차별화",licenseMaintenance:"라이선스·유지보수"};
+const evaluationWeights={technical:15,growth:15,application:15,monetization:20,soloFit:15,differentiation:10,licenseMaintenance:10};
 const evaluationStates={verified:"확인",estimated:"추정",unverified:"미확인"};
+const restoreLimit=8_000_000;
+const restoreLimitLabel="8 MB(8,000,000바이트)";
 const triggers={scheduled:"정기 실행",manual:"수동 실행",unknown:"실행 유형 미확인"};
 const publicationLabels={posted:"게시 완료",no_update:"신규 게시 없음",failed:"게시 실패",unknown:"미확인"};
 const runLabels={success:"정상",error:"오류",missed:"누락",paused:"중단",resumed:"재개",waiting:"실행 대기"};
@@ -222,7 +225,9 @@ function operations() {
   ${r.gapStart||r.gapEnd?`<p>누락 기간 ${time(r.gapStart)} ~ ${time(r.gapEnd)}</p>`:""}</div><span class="muted">${esc(r.id)}</span>`);
   return header("자동화 운영 현황","연결된 감시 작업이 실행 기록을 등록하면 여기에 표시됩니다.",pill(current))+
     `<div class="stack"><div class="two pair">${panel("최근 실행 상태",keyValue([["마지막 실행",time(last?.at)],["마지막 정상 실행",time(success?.at)],["다음 예정 실행",time(last?.nextAt)],["신규 등록 프로젝트",last?decimal(last.newCount):"—"],["데이터 갱신 상태",esc(last?.dataStatus||"미연동")],["마지막 데이터 저장",time(data.updatedAt)]]))}
-    ${panel("연동 및 데이터 복구",`<div class="actions"><a class="button" href="/integration.md" target="_blank" rel="noopener">연동 안내</a><a class="button" href="/api/backup" download>데이터 백업</a>${btn("초기 저장소 복구","restore")}</div>`)}
+    ${panel("연동 및 데이터 복구",`<div class="actions"><a class="button" href="/integration.md" target="_blank" rel="noopener">연동 안내</a><a class="button" href="/api/backup" download>데이터 백업</a>${btn("초기 저장소 복구","restore")}</div>
+    <p>백업 다운로드는 전체 데이터를 담습니다. 웹 복구는 데이터가 없는 초기 저장소에 한해 ${restoreLimitLabel} 이하의 원본 JSON을 받습니다.</p>
+    <p>한도를 넘거나 복구가 거부되면 파일을 수정하거나 나누지 말고 원본을 보관한 뒤 관리자에게 별도 복구를 요청하세요.</p>`)}
     </div>${panel("오류·누락·중단 및 재개",rows(data.issues.items)+pagination(data.issues,"issuePage"))}${panel("전체 실행 기록",rows(data.runs.items)+pagination(data.runs))}</div>`;
 }
 function displayValue(k,v) {
@@ -260,7 +265,7 @@ function projectView(detail) {
     detail.relationHistory.map(r=>`<details><summary>${dateText(r.at)} · ${esc(r.data.title)}</summary><p class="prose">${esc(r.data.body)}</p></details>`).join("")+pagination(detail.pages.relationHistory,"relationHistoryPage"),btn("결합 등록","new-relation"))}
     ${panel("관련 보고서",listRows(detail.reports,r=>linkReport(r)+time(r.publishedAt))+pagination(detail.pages.reports,"reportsPage"))}</div>
     <div class="two pair">${isOwner ? panel("분석 변경 이력",(history||empty())+pagination(detail.pages.history,"historyPage")) : ""}${panel("평가 이력",(detail.evaluations.map(r=>`<details><summary>${dateText(r.at)} · 평가 ${decimal(r.data.score)}</summary>${keyValue(Object.entries(r.data).filter(([k])=>k!=="evaluation").map(([k,v])=>[basic[k]??technical[k]??k,displayValue(k,v)]))}${evaluationView(r.data.evaluation)}</details>`).join("")||empty())+pagination(detail.pages.evaluations,"evaluationsPage"))}</div>
-    ${p.evaluation?panel("항목별 평가",evaluationView(p.evaluation)):""}${panel("검증 출처",sourceList(p.sources))}</div>`;
+    ${p.evaluation||isOwner?panel("항목별 평가",evaluationView(p.evaluation)||empty("등록된 항목별 평가가 없습니다."),btn("항목별 평가 편집","edit-evaluation")):""}${panel("검증 출처",sourceList(p.sources))}</div>`;
 }
 function reportView(r) {
   return header(r.title,r.id,`<a href="/reports">보고서 보관함</a>`+btn("내보내기","export-report"))+
@@ -276,7 +281,8 @@ function reportView(r) {
   </div>`;
 }
 async function api(path,input,method="POST") {
-  const response=await fetch(path,input===undefined?{}:{method,headers:{"content-type":"application/json"},body:JSON.stringify(input)});
+  const response=await fetch(path,input===undefined?{}:{method,headers:{"content-type":"application/json"},
+    body:input instanceof Blob?input:JSON.stringify(input)});
   const ct=response.headers.get("content-type")??"";
   if(!ct.includes("application/json"))throw new Error("데이터 저장소 응답을 읽을 수 없습니다. ChatGPT 로그인 상태를 확인해 주세요.");
   const payload=await response.json();
@@ -291,8 +297,14 @@ function projectParams(path) {
 }
 const pageContent=$("#content");
 const rail=$(".workspace-rail");
+const scrollMemory=createScrollMemory();
 const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
 let pageTransition;
+let displayedRoute;
+function rememberContent() {
+  if(displayedRoute)scrollMemory.save(displayedRoute,pageContent.scrollTop);
+}
+window.addEventListener("pagehide",rememberContent);
 function presentPage(update, animate) {
   if (!animate || reduceMotion.matches) return update();
   if (!document.startViewTransition) {
@@ -311,8 +323,9 @@ function presentPage(update, animate) {
   return transition.updateCallbackDone;
 }
 
-async function route({refresh=false, scrollTop=0, animate=false}={}) {
+async function route({refresh=false, scrollTop=scrollMemory.read(routeKey()), animate=false}={}) {
   const seq=++routeSeq;
+  const destination=routeKey();
   clearTimeout(growthTimer);
   if(!refresh && !animate) activeDetail=undefined;
   nav();
@@ -373,6 +386,7 @@ async function route({refresh=false, scrollTop=0, animate=false}={}) {
       activeDetail=detail;
       pageContent.innerHTML=render();
       pageContent.scrollTop=position;
+      displayedRoute=destination;
     },animate);
     if(seq!==routeSeq)return;
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
@@ -398,14 +412,16 @@ async function route({refresh=false, scrollTop=0, animate=false}={}) {
   }
 }
 let routedPath=location.pathname;
-function go(url,{scroll=true}={}) {
-  const scrollTop = scroll ? 0 : pageContent.scrollTop;
+function go(url,{scroll=true, focus=false}={}) {
+  const fromPosition=pageContent.scrollTop;
+  rememberContent();
   history.pushState(null,"",url);
   const animate=routedPath!==location.pathname;
   routedPath=location.pathname;
   $(".section-menu").open=false;
-  if(scroll) pageContent.focus({preventScroll:true});
-  route({scrollTop,animate});
+  if(focus) pageContent.focus({preventScroll:true});
+  else if(scroll && pageContent.contains(document.activeElement)) document.activeElement.blur();
+  route({scrollTop:scroll ? scrollMemory.read(routeKey()) : fromPosition,animate});
 }
 function alter(updates,{reset=true}={}) {
   const q=query();
@@ -451,6 +467,23 @@ function editIdea(i={}) {
     select("status","검토 상태",statusLabels,i.status??"pending")+
     field("projects","관련 저장소 (쉼표로 구분)",i.projectIds?.map(id=>project(id)?.repo).filter(Boolean).join(", ")??"")+
     textarea("body","내용",i.body)));
+}
+function editEvaluation(project) {
+  const entries=Object.entries(evaluationLabels).map(([key,label])=>{
+    const item=project.evaluation?.items?.[key];
+    const status=item?.status??"unverified";
+    const rated=status!=="unverified";
+    return `<fieldset class="panel wide evaluation-item" data-evaluation-item="${key}"><legend>${esc(label)}</legend>
+      <div class="form-grid">
+      ${select(key+"-status","검증 상태",evaluationStates,status)}
+      ${field(key+"-score",`점수 (0–${evaluationWeights[key]})`,item?.score??"","number",
+        `min="0" max="${evaluationWeights[key]}" step="1" ${rated?"required":"disabled"}`)}
+      ${textarea(key+"-reason","평가 근거",item?.reason,true,`maxlength="6000" ${rated?"required":""}`)}
+      </div></fieldset>`;
+  }).join("");
+  popup("항목별 평가 편집",form("evaluation",hidden("projectId",project.id)+hidden("repo",project.repo)+
+    `<p class="wide">확인·추정에는 배점 범위의 정수 점수와 근거가 필요합니다. 모든 항목이 확인 상태일 때 총점과 등급을 계산합니다.</p>
+    ${project.evaluation?"":'<p class="wide">항목별 평가 저장 후에는 기존 단일 총점 대신 항목별 확인 결과로 총점을 계산합니다.</p>'}${entries}`));
 }
 function newReport() {
   popup("보고서 등록",form("report",field("id","고유 식별자 (비워 두면 자동 생성)")+
@@ -530,6 +563,15 @@ document.addEventListener("submit",async e=>{
       const existing=get("projectId");
       await save({projects:[p]}, {redirect:async()=>urlFor("projects",existing||(await api("/api/projects?repo="+encodeURIComponent(p.repo))).items[0].id)});
     }
+    if(kind==="evaluation") {
+      if(!isOwner)return;
+      const evaluationItems=Object.fromEntries(Object.keys(evaluationLabels).map(key=>{
+        const status=get(key+"-status");
+        const score=status==="unverified"?null:Number(get(key+"-score"));
+        return [key,{status,score,reason:get(key+"-reason")}];
+      }));
+      await save({projects:[{repo:get("repo"),projectId:get("projectId"),evaluationItems}]});
+    }
     if(kind==="idea")await save({ideas:[{id:get("id")||crypto.randomUUID(),title:get("title"),body:get("body"),type:get("type"),status:get("status"),projects:valuesFrom(f,"projects")}]});
     if(kind==="report"){
       const id=get("id")||"report-"+crypto.randomUUID();
@@ -538,8 +580,9 @@ document.addEventListener("submit",async e=>{
     if(kind==="relation")await save({relations:[{from:get("from"),to:get("to"),title:get("title"),body:get("body")}]});
     if(kind==="restore"){
       const file=f.get("backup");
-      if(!file?.size||file.size>8000000)throw new Error("8MB 이하의 백업 파일을 선택해 주세요.");
-      await api("/api/restore",JSON.parse(await file.text()));
+      if(!file?.size)throw new Error("비어 있지 않은 백업 JSON 파일을 선택해 주세요.");
+      if(file.size>restoreLimit)throw new Error(`선택한 파일은 웹 복구 한도 ${restoreLimitLabel}를 넘습니다. 원본을 보관하고 관리자에게 별도 복구를 요청하세요.`);
+      await api("/api/restore",file);
       dialog.close(); notify("백업 자료를 복구했습니다."); await route();
     }
   } catch(err){ if(error)error.textContent=err.message; else notify(err.message); }
@@ -628,6 +671,7 @@ async function executeExport(type) {
 const actions={
   create:()=>popup("새 자료 등록",`<div class="actions">${btn("GitHub 프로젝트","new-project")}${btn("보고서","new-report")}${btn("아이디어","new-idea")}${btn("프로젝트 결합","new-relation")}</div>`),
   close:()=>dialog.close(), "new-project":()=>editProject(), "edit-project":()=>editProject(activeDetail.project),
+  "edit-evaluation":()=>editEvaluation(activeDetail.project),
   "new-report":newReport, "new-idea":()=>editIdea(), "edit-idea":b=>editIdea(data.ideas.items.find(i=>i.id===b.dataset.id)), "new-relation":newRelation,
   "idea-history":async b=>{
     const records=await allPages("/api/ideas/"+encodeURIComponent(b.dataset.id)+"/history",new URLSearchParams());
@@ -646,7 +690,7 @@ const actions={
   "idea-clear":()=>alter({q:"",type:"",status:""}),
   sort:b=>{const q=query(), key=b.dataset.value;alter({sort:key,dir:q.get("sort")===key&&q.get("dir")==="asc"?"desc":"asc"});},
   compare,
-  restore:()=>popup("초기 저장소 복구",form("restore",`<p class="wide">데이터가 없는 초기 저장소에서 백업의 프로젝트·보고서·이력을 복구합니다.</p><label class="field wide">백업 JSON 파일<input name="backup" required type="file" accept=".json,application/json"></label>`)),
+  restore:()=>popup("초기 저장소 복구",form("restore",`<p class="wide" id="restore-limit">데이터가 없는 초기 저장소에 ${restoreLimitLabel} 이하의 원본 백업 JSON 파일을 올려 주세요. 이 범위 안에서도 개별 행의 크기나 데이터 구성에 따라 웹 복구가 거부될 수 있습니다.</p><label class="field wide">백업 JSON 파일<input name="backup" required type="file" accept=".json,application/json" aria-describedby="restore-limit"></label>`)),
   "export-project":()=>openExport("project","개별 프로젝트 보고서"),
   "export-project-list":()=>openExport("project-list","프로젝트 목록 내보내기"),
   "export-report":()=>openExport("report","개별 보고서 내보내기"),
@@ -665,20 +709,32 @@ document.addEventListener("click",async e=>{
   if(!a||a.target||a.download||a.hasAttribute("download")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!a.getAttribute("href").startsWith("/"))return;
   e.preventDefault();
   if(a.pathname === "/"){
-    navigateAcrossPages(a);
+    rememberContent();
+    navigateAcrossPages(a,{focus:keyboardClick(e)});
     return;
   }
   if(dialog.open)dialog.close();
-  go(a.pathname+a.search);
+  go(a.pathname+a.search,{focus:keyboardClick(e)});
 });
 document.addEventListener("change",e=>{
   const input=e.target;
+  const item=input.closest("[data-evaluation-item]");
+  if(item && input instanceof HTMLSelectElement) {
+    const key=item.dataset.evaluationItem;
+    const rated=input.value!=="unverified";
+    const score=item.querySelector(`[name="${key}-score"]`);
+    score.disabled=!rated;
+    score.required=rated;
+    item.querySelector(`[name="${key}-reason"]`).required=rated;
+    return;
+  }
   if(!input.dataset.compare)return;
   if(input.checked&&selected.size>=4){input.checked=false;return notify("한 번에 최대 네 프로젝트를 비교할 수 있습니다.");}
   if(input.checked)selected.add(input.dataset.compare);else selected.delete(input.dataset.compare);
   $("#compare-count").textContent="비교 "+selected.size+"개";
 });
 window.addEventListener("popstate",()=>{
+  rememberContent();
   const animate=routedPath!==location.pathname;
   routedPath=location.pathname;
   route({animate});
@@ -687,7 +743,10 @@ setupWheelNavigation({
   rail, content:pageContent,
   busy: () => Boolean(pageTransition) || pageContent.hasAttribute("aria-busy"),
   navigate: link => {
-    if(link.pathname === "/") navigateAcrossPages(link);
+    if(link.pathname === "/") {
+      rememberContent();
+      navigateAcrossPages(link);
+    }
     else go(link.pathname+link.search);
   },
 });

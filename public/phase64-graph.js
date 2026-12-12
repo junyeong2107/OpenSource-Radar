@@ -15,12 +15,13 @@ const controls = [
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const distance = (x,y) => Math.hypot(x,y);
 const clamp = (value,min,max) => Math.min(max, Math.max(min,value));
-const size = {minNode:136, maxNode:206, height:90, columnGap:86, rowGap:64, margin:33};
+const size = {minNode:136, maxNode:206, height:108, columnGap:86, rowGap:64, margin:33};
 const chapterHeading = 34;
 const hasDirection = edge => edge.directed === true && edge.kind !== "proposal" && edge.status !== "proposed";
 let graphs = 0;
+const textMetrics = globalThis.OffscreenCanvas ? new OffscreenCanvas(1,1).getContext("2d") : null;
 
-function arrange(nodes, viewportWidth, chapterNames) {
+function arrange(nodes, viewportWidth, chapterNames, labelHeight) {
   const ordered = [...nodes].sort((a,b) => (a.column ?? 0)-(b.column ?? 0) || (a.row ?? 0)-(b.row ?? 0));
   const groups = new Map();
   for (const node of ordered) {
@@ -33,6 +34,7 @@ function arrange(nodes, viewportWidth, chapterNames) {
   const columns = Math.max(1, groups.size);
   const fixedWidth = size.margin*2+(columns-1)*size.columnGap;
   const nodeWidth = Math.min(size.maxNode, Math.floor((viewportWidth-fixedWidth)/columns));
+  const rowGap = Math.max(size.rowGap,labelHeight+12);
   if (nodeWidth < size.minNode) {
     const width = Math.min(viewportWidth, 440);
     const margin = 30;
@@ -44,26 +46,26 @@ function arrange(nodes, viewportWidth, chapterNames) {
       if (title) y += chapterHeading;
       for (const node of group) {
         positions.set(node.id, {x:margin, y, w:width-margin*2, h:size.height, index:index++});
-        y += size.height+size.rowGap;
+        y += size.height+rowGap;
       }
-      if (title) chapters.push({column,x:margin-8,y:top-8,w:width-(margin-8)*2,h:y-size.rowGap-top+16});
+      if (title) chapters.push({column,x:margin-8,y:top-8,w:width-(margin-8)*2,h:y-rowGap-top+16});
       y += 18;
     }
-    return {stacked:true, positions, chapters, width, height:Math.max(222, y-size.rowGap+2)};
+    return {stacked:true, positions, chapters, width, height:Math.max(222, y-rowGap+2), rowGap};
   }
   const rows = Math.max(1, ...ordered.map(node => (node.row ?? 0)+1));
   const width = fixedWidth+columns*nodeWidth;
   const header = chapterNames.length ? chapterHeading : 0;
-  const height = Math.max(350, size.margin*2+rows*size.height+(rows-1)*size.rowGap+header);
+  const height = Math.max(350, size.margin*2+rows*size.height+(rows-1)*rowGap+header);
   [...groups].forEach(([column,group],col) => {
     const x = size.margin+col*(nodeWidth+size.columnGap);
     if (chapterNames[column]) chapters.push({column,x:x-9,y:size.margin-10,w:nodeWidth+18,h:height-size.margin*2+20});
     group.forEach((node,row) => positions.set(node.id,{
-      x, y:size.margin+header+(node.row ?? row)*(size.height+size.rowGap),
+      x, y:size.margin+header+(node.row ?? row)*(size.height+rowGap),
       w:nodeWidth, h:size.height,
     }));
   });
-  return {stacked:false, positions, chapters, width, height};
+  return {stacked:false, positions, chapters, width, height, rowGap};
 }
 
 function route(layout, from, to, index, parallel) {
@@ -85,10 +87,10 @@ function route(layout, from, to, index, parallel) {
     const corridor = goRight ? layout.width-10-lane*4 : 10+lane*4;
     const y1 = a.y+a.h*.5+shift, y2 = b.y+b.h*.5+shift;
     const labelX = corridor+(goRight?-43:43);
-    const nextGap = ascending ? a.y-size.rowGap/2 : a.y+a.h+size.rowGap/2;
-    const lastGap = ascending ? b.y+b.h+size.rowGap/2 : b.y-size.rowGap/2;
+    const nextGap = ascending ? a.y-layout.rowGap/2 : a.y+a.h+layout.rowGap/2;
+    const lastGap = ascending ? b.y+b.h+layout.rowGap/2 : b.y-layout.rowGap/2;
     return {path:`M ${side} ${y1} H ${corridor} V ${y2} H ${side}`,from:[side,y1],to:[side,y2],
-      label:[labelX,nextGap], alternatives:[[labelX,lastGap],[labelX,nextGap-22],[labelX,nextGap+22]], labelLeader:corridor};
+      label:[labelX,nextGap], alternatives:[[labelX,lastGap],[labelX,nextGap-22],[labelX,nextGap+22]], labelAnchor:[corridor,nextGap]};
   }
   const forward = a.x < b.x;
   const x1 = forward ? a.x+a.w : a.x, x2 = forward ? b.x : b.x+b.w;
@@ -101,35 +103,72 @@ function route(layout, from, to, index, parallel) {
   }
   if (a.x === b.x) {
     const corridor = a.x+a.w+16+lane*5;
-    const labelFraction = Math.abs(a.y-b.y) > size.height+size.rowGap ? 1/3 : 1/2;
+    const gap = (a.y < b.y ? a.y+a.h : a.y)+(a.y < b.y ? layout.rowGap : -layout.rowGap)/2;
     return {path:`M ${a.x+a.w} ${y1} H ${corridor} V ${y2} H ${b.x+b.w}`,from:[a.x+a.w,y1],to:[b.x+b.w,y2],
-      label:[corridor,y1+(y2-y1)*labelFraction],rotate:true};
+      label:[corridor,gap]};
   }
   const track = lane === 1 ? layout.height-16 : 14+lane*5;
   const xOut=x1+(forward?20:-20), xIn=x2+(forward?-20:20);
   return {path:`M ${x1} ${y1} H ${xOut} V ${track} H ${xIn} V ${y2} H ${x2}`,from:[x1,y1],to:[x2,y2],label:[(xOut+xIn)/2,track]};
 }
 
-function wireLabel(caption) {
-  const widthOf = value => Array.from(value).reduce((width,character) =>
-    width+(character===" "?4:/[\x00-\x7f]/.test(character)?7:11.5),0);
-  const maxTextWidth = 72;
-  if (widthOf(caption)<=maxTextWidth) return {lines:[caption],width:Math.ceil(widthOf(caption)+12),height:20};
-  const chars = Array.from(caption);
-  let split = chars.findIndex((_,index)=>widthOf(chars.slice(0,index+1).join(""))>maxTextWidth);
-  const wordBreak = chars.slice(0,split+1).lastIndexOf(" ");
-  if (wordBreak>=2 && widthOf(chars.slice(wordBreak+1).join(""))<=maxTextWidth) split=wordBreak;
-  const first = chars.slice(0,split).join("").trimEnd();
-  let second = chars.slice(split).join("").trimStart();
-  if (widthOf(second)>maxTextWidth) {
-    let end = "";
-    for (const char of second) {
-      if (widthOf(end+char+"…")>maxTextWidth) break;
-      end += char;
+const measureCaption = value => textMetrics?.measureText(value).width ??
+  [...value].reduce((width,char)=>width+(char===" "?4:char.charCodeAt(0)<128?8:12),0);
+
+function wireLabel(caption, maxWidth) {
+  const lines = [];
+  let line = "";
+  for (const word of caption.trim().split(/\s+/u)) {
+    const next = line ? `${line} ${word}` : word;
+    if (measureCaption(next) <= maxWidth) {
+      line = next;
+      continue;
     }
-    second = end.trimEnd()+"…";
+    if (line) lines.push(line);
+    line = "";
+    for (const char of word) {
+      if (line && measureCaption(line+char) > maxWidth) {
+        lines.push(line);
+        line = "";
+      }
+      line += char;
+    }
   }
-  return {lines:[first,second],width:Math.ceil(Math.max(widthOf(first),widthOf(second))+12),height:35};
+  lines.push(line);
+  return {lines,width:Math.ceil(Math.max(...lines.map(measureCaption))+14),height:8+lines.length*15};
+}
+
+function placeLabel(line,{width,height},layout,occupied) {
+  const rx=width/2, ry=height/2, gap=4;
+  const within=([x,y])=>x-rx>=2 && x+rx<=layout.width-2 && y-ry>=2 && y+ry<=layout.height-2;
+  const free=([x,y])=>within([x,y]) && occupied.every(box=>
+    x+rx+gap<=box.x || x-rx-gap>=box.x+box.w || y+ry+gap<=box.y || y-ry-gap>=box.y+box.h);
+  const bound=([x,y])=>[clamp(x,rx+2,layout.width-rx-2),clamp(y,ry+2,layout.height-ry-2)];
+  const preferred=[line.label,...(line.alternatives??[])].map(bound);
+  let point=preferred.find(free);
+  if (!point) {
+    const [x,y]=preferred[0];
+    const xs=new Set([x,rx+2,layout.width-rx-2]);
+    const ys=new Set([y,ry+2,layout.height-ry-2]);
+    for (const box of occupied) {
+      xs.add(box.x-rx-gap); xs.add(box.x+box.w+rx+gap);
+      ys.add(box.y-ry-gap); ys.add(box.y+box.h+ry+gap);
+    }
+    let nearest=Infinity;
+    for (const left of xs) for (const top of ys) {
+      const distance=(left-x)**2+(top-y)**2;
+      if (distance<nearest && free([left,top])) {
+        nearest=distance;
+        point=[left,top];
+      }
+    }
+    if (!point) {
+      point=[x,layout.height+ry+gap];
+      layout.height+=height+gap*2;
+    }
+  }
+  occupied.push({x:point[0]-rx,y:point[1]-ry,w:width,h:height});
+  return point;
 }
 
 function wireMarkup(edge, marker, index) {
@@ -139,7 +178,6 @@ function wireMarkup(edge, marker, index) {
   const badge = `${caption}${status ? ` · ${status}` : ""}`;
   const directed = hasDirection(edge);
   const title = `${badge} · ${directed ? "기록된 방향" : "방향 미기록"}`;
-  const label = wireLabel(caption);
   return `<g class="graph-edge" data-graph-edge="${escape(edge.id)}" data-lab-wire="${index}" data-edge-kind="${definition[1]}"
     data-edge-status="${escape(edge.status ?? "")}" ${directed ? "data-lab-wire-directed" : ""} role="button" tabindex="0"
     aria-label="${escape(title)}" aria-pressed="false" style="--graph-edge-delay:${Math.min(index,8)*24}ms">
@@ -148,20 +186,25 @@ function wireMarkup(edge, marker, index) {
     <path class="lab-wire-base" ${directed ? `marker-end="url(#${marker})"` : ""}/>
     <circle class="graph-port graph-start" r="3"/><circle class="graph-port graph-end" r="3"/>
     ${directed ? '<path class="lab-wire-pulse" pathLength="100"/>' : ""}
-    <g class="graph-wire-label" aria-hidden="true" data-label-width="${label.width}" data-label-height="${label.height}">
+    <g class="graph-wire-label" aria-hidden="true">
       <line class="graph-label-leader" stroke="currentColor"/>
-      <rect x="${-label.width/2}" y="${-label.height/2}" width="${label.width}" height="${label.height}" rx="4"/>
-      <text text-anchor="middle">${label.lines.map((line,index)=>`<tspan x="0" y="${label.lines.length===1?4:15*index-4}">${escape(line)}</tspan>`).join("")}</text></g>
+      <rect rx="4"/>
+      <text text-anchor="middle"></text></g>
   </g>`;
 }
 
 function nodeMarkup(node,index) {
   const [type, symbol] = nodeTypes[node.kind] ?? nodeTypes.stage;
+  const title = String(node.title ?? "");
+  const separator = node.kind==="project" ? title.lastIndexOf("/") : -1;
+  const project = separator>0 && separator<title.length-1;
   return `<button class="graph-node" data-graph-node="${escape(node.id)}" data-node-kind="${escape(node.kind)}" type="button"
     aria-pressed="false" style="--graph-node-delay:${Math.min(index,12)*24}ms">
     <span class="graph-node-label"><span class="graph-glyph" aria-hidden="true">${symbol}</span>${type}
       ${node.status && node.status!=="recorded"?`<span class="graph-node-state" data-node-state="${escape(node.status)}">${escape(states[node.status]??"")}</span>`:""}</span>
-    <strong>${escape(node.title)}</strong>
+    <strong${project?` class="graph-project-title" title="${escape(title)}"`:""}>${project
+      ? `<span class="graph-project-owner">${escape(title.slice(0,separator))}</span><span class="graph-project-name">${escape(title.slice(separator+1))}</span>`
+      : escape(title)}</strong>
   </button>`;
 }
 
@@ -215,6 +258,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const chapterElements = [...world.querySelectorAll("[data-graph-chapter]")];
   const wires = new Map([...svg.querySelectorAll("[data-graph-edge]")].map(item=>[item.dataset.graphEdge,{
     item, paths:[...item.querySelectorAll("path")], label:item.querySelector(".graph-wire-label"),
+    caption:item.querySelector(".graph-wire-label text"), box:item.querySelector(".graph-wire-label rect"),
     leader:item.querySelector(".graph-label-leader"),
     start:item.querySelector(".graph-start"), end:item.querySelector(".graph-end"),
   }]));
@@ -254,8 +298,17 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     const nextWidth=viewport.clientWidth;
     if (nextWidth < 1 || nextWidth===width) return;
     width=nextWidth;
-    view=arrange(nodes,width,model.chapters??[]);
-    height=view.stacked?view.height:Math.min(670,Math.max(372,view.height+38));
+    const chapters=model.chapters??[];
+    view=arrange(nodes,width,chapters,0);
+    if (textMetrics) textMetrics.font=`650 12px ${getComputedStyle(viewport).fontFamily}`;
+    const boxes=edges.map(edge=>wireLabel(edge.label || (edgeTypes[edge.kind] ?? edgeTypes.relation)[0],
+      view.stacked?Math.min(112,view.width-24):size.columnGap-18));
+    const maxLabelHeight=Math.max(0,...boxes.map(label=>label.height));
+    if(maxLabelHeight+12>view.rowGap) view=arrange(nodes,width,chapters,maxLabelHeight);
+    const occupied=[...view.positions.values(), ...view.chapters.map(({x,y,w})=>({x,y,w,h:chapterHeading-5}))];
+    const lines=edges.map((edge,index)=>route(view,edge.from,edge.to,index,parallels.get(edge)));
+    const labels=lines.map((line,index)=>line&&placeLabel(line,boxes[index],view,occupied));
+    height=view.stacked?view.height:Math.max(372,view.height+38);
     viewport.dataset.graphLayout=view.stacked?"vertical":"horizontal";
     viewport.style.height=`${height+viewport.offsetHeight-viewport.clientHeight}px`;
     world.style.width=`${view.width}px`;
@@ -268,24 +321,23 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       const node=nodeElements.get(String(id));
       Object.assign(node.style,{left:`${position.x}px`,top:`${position.y}px`,width:`${position.w}px`,height:`${position.h}px`});
     }
-    const labels = [];
     edges.forEach((edge,index)=>{
       const wire=wires.get(String(edge.id));
-      const line=route(view,edge.from,edge.to,index,parallels.get(edge));
+      const line=lines[index];
       if (!line) return;
       for (const path of wire.paths) path.setAttribute("d",line.path);
-      const labelWidth = Number(wire.label.dataset.labelWidth);
-      const labelHeight = Number(wire.label.dataset.labelHeight);
-      const rx = (line.rotate ? labelHeight : labelWidth)/2;
-      const ry = (line.rotate ? labelWidth : labelHeight)/2;
-      const candidates = [line.label,...(line.alternatives ?? [])].map(([x,y])=>[
-        clamp(x,rx+2,view.width-rx-2), clamp(y,ry+2,view.height-ry-2),
-      ]);
-      const [x,y] = candidates.find(([x,y])=>labels.every(label=>
-        Math.abs(x-label.x)>rx+label.rx+2 || Math.abs(y-label.y)>ry+label.ry+2)) ?? candidates[0];
-      labels.push({x,y,rx,ry});
-      wire.label.setAttribute("transform",`translate(${x} ${y})${line.rotate ? " rotate(-90)" : ""}`);
-      wire.leader.setAttribute("x1",String((line.labelLeader ?? x)-x));
+      const [x,y] = labels[index];
+      const label=boxes[index];
+      const [anchorX,anchorY]=line.labelAnchor??line.label;
+      wire.label.setAttribute("transform",`translate(${x} ${y})`);
+      wire.leader.setAttribute("x1",String(anchorX-x));
+      wire.leader.setAttribute("y1",String(anchorY-y));
+      wire.box.setAttribute("x",String(-label.width/2));
+      wire.box.setAttribute("y",String(-label.height/2));
+      wire.box.setAttribute("width",String(label.width));
+      wire.box.setAttribute("height",String(label.height));
+      wire.caption.innerHTML=label.lines.map((text,row)=>
+        `<tspan x="0" y="${4+(row-(label.lines.length-1)/2)*15}">${escape(text)}</tspan>`).join("");
       for (const [port, [portX,portY]] of [[wire.start,line.from],[wire.end,line.to]]) {
         port.setAttribute("cx",String(portX));port.setAttribute("cy",String(portY));
       }
@@ -402,6 +454,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     dispose(){
       listeners.abort();resize.disconnect();visibility.disconnect();
       if (resizeFrame) cancelAnimationFrame(resizeFrame);
+      for (const animation of viewport.getAnimations({subtree:true})) animation.cancel();
     },
   };
 }

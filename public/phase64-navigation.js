@@ -1,8 +1,32 @@
 const quietPeriod = 240;
 const carryKey = "radar-wheel-navigation";
 const pageEntryKey = "radar-content-entry";
+const scrollKey = "radar-scroll-positions";
+const maxScrollEntries = 40;
 const editable = "input, textarea, select, [contenteditable], [role=slider], [role=spinbutton]";
 export const blocksNavigation = target => target.closest(editable) || document.querySelector("dialog[open], [role=dialog][aria-modal=true]");
+export const routeKey = () => location.pathname + location.search + location.hash;
+export const keyboardClick = event => event.detail === 0;
+
+export function createScrollMemory() {
+  let positions = new Map();
+  function sync() {
+    try { positions = new Map(JSON.parse(sessionStorage.getItem(scrollKey) ?? "[]")); } catch { /* Storage is optional. */ }
+  }
+  return {
+    read(key) {
+      sync();
+      return positions.get(key) ?? 0;
+    },
+    save(key, position) {
+      sync();
+      positions.delete(key);
+      if (position > 0) positions.set(key, position);
+      if (positions.size > maxScrollEntries) positions.delete(positions.keys().next().value);
+      try { sessionStorage.setItem(scrollKey, JSON.stringify([...positions])); } catch { /* Keep in-document history available. */ }
+    },
+  };
+}
 
 export function setCurrentRail(rail, isCurrent) {
   for (const link of rail.querySelectorAll("a[data-section], a[data-workspace-page]")) {
@@ -18,29 +42,36 @@ export function setCurrentRail(rail, isCurrent) {
 }
 
 let leavingPage = false;
-export function navigateAcrossPages(link) {
+export function navigateAcrossPages(link, {focus = false} = {}) {
   if (leavingPage) return;
   leavingPage = true;
   const target = link.pathname + link.search + link.hash;
-  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const content = document.querySelector("#content, .front-view:not([hidden]), .phase64-intro:not([hidden])");
-  if (motion.matches || !content) {
+  let fade;
+  window.addEventListener("pageshow", function restore(event) {
+    if (!event.persisted) return;
+    fade?.cancel();
+    leavingPage = false;
+    window.removeEventListener("pageshow", restore);
+  });
+  try { sessionStorage.setItem(pageEntryKey, JSON.stringify({target, focus, motion, expires: Date.now() + 15000})); } catch { /* Navigation remains available. */ }
+  if (!motion || !content) {
     location.assign(link.href);
     return;
   }
-  try { sessionStorage.setItem(pageEntryKey, JSON.stringify({target, expires: Date.now() + 15000})); } catch { /* Navigation remains available. */ }
-  const fade = content.animate([{opacity:1},{opacity:.28}], {duration:150,easing:"ease-in",fill:"forwards"});
-  const deadline = setTimeout(()=>location.assign(link.href), 220);
+  fade = content.animate([{opacity:1},{opacity:.7}], {duration:150,easing:"ease-in",fill:"forwards"});
+  let scheduled = false;
+  const leave = () => {
+    if (scheduled) return;
+    scheduled = true;
+    location.assign(link.href);
+  };
+  const deadline = setTimeout(leave, 220);
   void fade.finished.then(()=>{
     clearTimeout(deadline);
-    location.assign(link.href);
+    leave();
   },()=>{});
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) {
-      fade.cancel();
-      leavingPage = false;
-    }
-  }, {once:true});
 }
 
 export function animatePageEntry(content) {
@@ -50,8 +81,9 @@ export function animatePageEntry(content) {
     sessionStorage.removeItem(pageEntryKey);
     entry = saved && JSON.parse(saved);
   } catch { return; }
-  if (!entry || Date.now() > entry.expires || entry.target !== location.pathname + location.search + location.hash ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (!entry || Date.now() > entry.expires || entry.target !== routeKey()) return;
+  if (entry.focus) content.focus({preventScroll:true});
+  if (!entry.motion || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   content.setAttribute("data-rail-enter","");
   function clear(event) {
     if (event.target !== content || event.animationName !== "radar-content-enter") return;

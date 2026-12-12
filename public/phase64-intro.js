@@ -498,7 +498,7 @@ export function mountIntro(root) {
     });
     berthButton.hidden = selected === null;
     fit.disabled = selected === null;
-    progress.forEach((dot, index) => dot.classList.toggle('is-fitted', index < fitted.size));
+    progress.forEach((dot, index) => dot.classList.toggle('is-fitted', fitted.has(index)));
     if (fitted.size === pieces.length) {
       status.textContent = '조립 완료 · 배가 출항합니다.';
       fit.hidden = true;

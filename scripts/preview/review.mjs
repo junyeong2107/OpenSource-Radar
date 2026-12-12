@@ -403,17 +403,24 @@ async function verifyProgressive(context) {
   const page=await context.newPage();
   let release;
   let releaseDetails;
+  let releaseRepeatedDetails;
+  let detailsSettled=false;
+  let repeatedRequests=0;
   let notify;
   const requestStarted=new Promise(resolve=>{notify=resolve;});
   const waitForEnrichment=new Promise(resolve=>{release=resolve;});
   const waitForDetails=new Promise(resolve=>{releaseDetails=resolve;});
+  const waitForRepeatedDetails=new Promise(resolve=>{releaseRepeatedDetails=resolve;});
   await page.route(url=>url.pathname==='/api/projects' && url.searchParams.has('id'),async route=>{
     notify();
     await waitForEnrichment;
     await route.continue();
   });
   await page.route(url=>url.pathname.startsWith('/api/projects/') || url.pathname==='/api/ideas',async route=>{
-    await waitForDetails;
+    if (detailsSettled) {
+      repeatedRequests++;
+      await waitForRepeatedDetails;
+    } else await waitForDetails;
     await route.continue();
   });
   try {
@@ -428,10 +435,18 @@ async function verifyProgressive(context) {
       assert.ok(await svg.evaluate(element=>element.isConnected),'Unchanged graph layout should survive catalog enrichment');
       releaseDetails();
       await page.waitForFunction(()=>Boolean(performance.getEntriesByName('radar-research-details').length));
-      await page.locator(`.research-inspector-body a[href^="${base}/reports/"]`).first().waitFor();
+      const report=page.locator(`.research-inspector-body a[href^="${base}/reports/"]`).first();
+      await report.waitFor();
+      detailsSettled=true;
+      const search=page.locator('.research-filters input[name=query]');
+      await search.fill('phase0649-no-match');
+      await page.locator('.lab-canvas').waitFor({state:'detached'});
+      await search.clear();
+      await report.waitFor({timeout:2500});
+      assert.equal(repeatedRequests,0,'Clearing a temporary filter should reuse the latest completed research details');
     } finally { await svg.dispose(); }
-    return {visibleBeforeEnrichment:true, retainedThroughEnrichment:true, detailReportsLoaded:true};
-  } finally { release(); releaseDetails(); await page.close(); }
+    return {visibleBeforeEnrichment:true, retainedThroughEnrichment:true, detailReportsLoaded:true,detailsReused:true};
+  } finally { release(); releaseDetails(); releaseRepeatedDetails(); await page.close(); }
 }
 
 async function verifyOffscreenMotion(context) {
@@ -561,17 +576,17 @@ function comparisonReport(data) {
     .map(([label,value])=>`- ${label} ${value==null?'기록 없음':`${value.toFixed(1)} ms`}`).join('\n');
   const soak=data.soak;
   const soakText=soak?`${soak.seconds.toFixed(1)}초 동안 ${soak.cycles}회 조작, ${soak.reentries}회 재진입, ${soak.drags}회 드래그. 강제 GC 후 JS 힙 ${soak.postGcMiB.map(value=>value.toFixed(2)).join(' / ')} MiB.`:'장시간 반복 측정은 이 실행에서 제외했다.';
-  return `# Phase 06.4.6 다이어그램 성능 비교
+  return `# Phase 06.4.9 다이어그램 성능 비교
 
 커밋 ${data.commit} · 검수 주소 ${data.target}. Chrome 또는 CI Chromium의 1440 × 900 뷰포트에서 같은 연결 연구 장면을 약 2초 측정했다.
 ${new URL(data.target).hostname==='127.0.0.1'?'CI는 새 버전을 로컬 SQLite 서버, 이전 버전을 공개 Preview에서 측정한다. 첫 그래프 시간에는 다른 네트워크 조건이 포함된다.':'두 버전은 같은 컴퓨터의 Chrome에서 공개 Preview로 측정했다. 첫 그래프 시간에는 네트워크 지연이 포함된다.'}
 ${previous?.error?`이전 버전 측정 오류 ${previous.error}`:''}
 
-| 지표 | 06.4.5 | 06.4.6 |
+| 지표 | 06.4.8 | 06.4.9 |
 |---|---:|---:|
 ${values}
 
-## 06.4.6 시작 시점
+## 06.4.9 시작 시점
 
 ${diagnostics}
 
@@ -642,7 +657,8 @@ try {
     const context=await browser.newContext({viewport:{width:1440,height:900}});
     try {
       const response=await fetch(baselineUrl,{signal:AbortSignal.timeout(6000)});
-      assert.equal(response.headers.get('x-radar-review-commit'),'94c1191aae6be52d5d5786c376ef38f2bb1fbfa9');
+      assert.equal(response.headers.get('x-radar-review-commit'),
+        process.env.RADAR_REVIEW_BASELINE_COMMIT ?? '9011883eff6ec0b168485a91c7d4c600428ee443');
       results.baseline={target:baselineUrl, ...await measure(context,new URL(baselineUrl).origin,true)};
     } catch (error) { results.baseline={target:baselineUrl,error:error.message}; }
     finally { await context.close(); }

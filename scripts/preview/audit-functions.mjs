@@ -287,6 +287,33 @@ try {
       await page.getByRole('heading',{name:title,exact:true}).waitFor();
     }
     await page.getByText('합성 평가 근거',{exact:true}).last().waitFor();
+    const baseline=(await (await owner.request.get(origin+'/api'+projectPath)).json()).project;
+    await click('edit-evaluation');
+    const evaluation=dialog.locator('[data-form="evaluation"]');
+    assert.equal(await evaluation.locator('[name="technical-score"]').inputValue(),'12');
+    assert.equal(await evaluation.locator('[name="growth-score"]').isDisabled(),true);
+    await evaluation.locator('[name="growth-status"]').selectOption('estimated');
+    await evaluation.locator('[name="growth-score"]').fill('16');
+    assert.equal(await evaluation.locator('[name="growth-score"]').evaluate(input=>input.validity.rangeOverflow),true);
+    await evaluation.locator('[name="growth-score"]').fill('8');
+    assert.equal(await evaluation.locator('[name="growth-reason"]').evaluate(input=>input.validity.valueMissing),true);
+    await evaluation.locator('[name="growth-reason"]').fill('성장 추정 근거');
+    await page.screenshot({path:join(output,'evaluation-editor.png')});
+    await saveForm('evaluation',{'growth-reason':'성장 추정 근거'});
+    const currentEvaluation=page.locator('section').filter({has:page.getByRole('heading',{name:'항목별 평가',exact:true})});
+    await currentEvaluation.getByText('성장 추정 근거',{exact:true}).waitFor();
+    const updated=await (await owner.request.get(origin+'/api'+projectPath)).json();
+    assert.equal(updated.project.score,null,'An estimated item must not generate a verified total');
+    assert.deepEqual(updated.project.evaluation.items.technical,baseline.evaluation.items.technical);
+    assert.deepEqual(updated.project.evaluation.items.growth,{status:'estimated',score:8,reason:'성장 추정 근거'});
+    assert.equal(updated.project.summary,baseline.summary);
+    assert.ok(updated.evaluations.some(revision=>revision.data.evaluation?.items.growth.score===8));
+    const visitorProject=await visitor.newPage();
+    try {
+      await visitorProject.goto(origin+projectPath);
+      await visitorProject.getByRole('heading',{name:repoAt(0),exact:true}).waitFor();
+      assert.equal(await visitorProject.locator('[data-action="edit-evaluation"]').count(),0);
+    } finally {await visitorProject.close();}
     await page.locator('details summary').filter({hasText:'측정 기록'}).click();
     assert.equal(await page.locator('details[open] tbody tr').count(),2);
     const original=await action('toggle-watch').innerText();
@@ -463,6 +490,22 @@ try {
     await navigate('/operations','자동화 운영 현황');
     await page.getByText('합성 예약 누락',{exact:true}).first().waitFor();
     await page.getByText('예약 실행 ID qa-scheduler',{exact:true}).first().waitFor();
+    await page.getByText(/8,000,000바이트/).first().waitFor();
+    await click('restore');
+    const largeFileForm=dialog.locator('[data-form="restore"]');
+    await largeFileForm.locator('[name="backup"]').setInputFiles({
+      name:'oversize.json',mimeType:'application/json',buffer:Buffer.alloc(8000001,32),
+    });
+    let sentOversize=false;
+    const countOversize=request=>{if(request.url().endsWith('/api/restore'))sentOversize=true;};
+    page.on('request',countOversize);
+    try {
+      await largeFileForm.getByRole('button',{name:'저장',exact:true}).click();
+      await largeFileForm.locator('[data-error]').filter({hasText:'8,000,000바이트'}).waitFor();
+      assert.equal(sentOversize,false);
+      await page.screenshot({path:join(output,'backup-limit.png')});
+    } finally {page.off('request',countOversize);}
+    await click('close',dialog);
     const backupPath=await download(()=>page.getByRole('link',{name:'데이터 백업'}).click(),'synthetic-backup.json');
     const backup=JSON.parse(await readFile(backupPath,'utf8'));
     assert.equal(backup.format,'opensource-radar-backup');

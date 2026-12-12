@@ -134,5 +134,5 @@ export function mountDiscovery(root) {
       show();
     }
   });
-  show();
+  return show();
 }

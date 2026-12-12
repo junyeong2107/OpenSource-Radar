@@ -6,6 +6,8 @@
   --workspace-rail-width:clamp(212px,16.5vw,276px);
   --workspace-gutter:clamp(24px,2.55vw,43px);
   --workspace-toolbar-height:76px;
+  --workspace-panel-radius:12px;
+  --workspace-control-radius:7px;
   --workspace-search-width:620px;
   --workspace-search-surface:#282936;
   --workspace-search-border:#555367;
@@ -212,7 +214,7 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
   to { opacity: 0; transform: translateY(-6px); }
 }
 @keyframes radar-content-enter {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: .46; transform: translateY(5px); }
 }
 .radar-front .front-view[data-rail-enter],
 .radar-front .phase64-intro[data-rail-enter],

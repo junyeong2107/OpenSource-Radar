@@ -23,11 +23,24 @@ for (const file of files) {
   const detachedness=at('detachedness');
   const targets=[];
   const totals={};
+  const renderer={textNodes:0,undoSteps:0,networkResources:0,textBehindUndo:0};
+  const undoText=new Set();
   const allDetached={total:0,domOrSvg:0};
   const track=/^(?:ResizeObserver|IntersectionObserver|AbortController|AbortSignal|Promise|SVG\w*Element|HTML\w*Element)$/;
   for (let index=0;index<count;index++) {
     const label=name(index);
     const kind=type(index);
+    if(kind==='native'){
+      if(label==='Text')renderer.textNodes++;
+      if(label==='blink::UndoStep')renderer.undoSteps++;
+      if(label==='blink::NetworkResourcesData::ResourceData')renderer.networkResources++;
+      if(label==='blink::RemoveNodeCommand'){
+        for(let offset=starts[index];offset<starts[index+1];offset+=edgeWidth){
+          const target=edges[offset+edgeAt('to_node')]/nodeWidth;
+          if(name(target)==='Text')undoText.add(target);
+        }
+      }
+    }
     const detached=(detachedness>=0 && nodes[index*nodeWidth+detachedness]===2) || label.startsWith('Detached ');
     if (detached) {
       allDetached.total++;
@@ -76,7 +89,9 @@ for (const file of files) {
     examples.push({node:label,path:retainingPath(target)});
     if (examples.length===12) break;
   }
-  reports.push({file,nodeCount:count,allDetached,trackedObjects:totals,examples});
+  renderer.textBehindUndo=undoText.size;
+  const editorReference=renderer.textBehindUndo?retainingPath(undoText.values().next().value):[];
+  reports.push({file,nodeCount:count,allDetached,renderer,trackedObjects:totals,examples,editorReference});
 }
 await writeFile(join(directory,'heap-review.json'),JSON.stringify(reports,null,2));
-for (const {file,nodeCount,allDetached} of reports) console.log(JSON.stringify({file,nodeCount,allDetached}));
+for (const {file,nodeCount,allDetached,renderer} of reports) console.log(JSON.stringify({file,nodeCount,allDetached,renderer}));

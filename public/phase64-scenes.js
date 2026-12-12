@@ -1,4 +1,4 @@
-import {animatePageEntry, blocksNavigation, navigateAcrossPages, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+import {animatePageEntry, blocksNavigation, createScrollMemory, keyboardClick, navigateAcrossPages, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
 
 const order = ["intro", "discovery", "research", "workspace"];
 const pieces = "[data-intro-piece], [data-intro-berth]";
@@ -22,28 +22,38 @@ export function setupScenes(mount) {
   const rail = app.querySelector(".workspace-rail");
   const sections = new Map(order.map(name => [name, document.getElementById(name)]));
   const intro = sections.get("intro");
-  const scrollPositions = new Map();
+  const scrollPositions = createScrollMemory();
+  const scrollKey = name => name === "intro" ? "/" : `/#${name}`;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let current;
   let transition;
   let dragPointer = null;
   let touch;
 
+  function rememberCurrent() {
+    if (current && current !== "intro") scrollPositions.save(scrollKey(current), sections.get(current).scrollTop);
+  }
+  window.addEventListener("pagehide", rememberCurrent);
+
   function render(name, focus) {
-    const departing = current && sections.get(current);
-    if (departing && current !== name) scrollPositions.set(current, departing.scrollTop);
-    const focusIsLeaving = departing?.contains(document.activeElement) ||
-      (name === "intro" ? app : header).contains(document.activeElement);
+    if (current !== name) rememberCurrent();
     current = name;
     body.dataset.scene = name;
     header.hidden = name !== "intro";
     app.hidden = name === "intro";
     for (const [key, section] of sections) section.hidden = key !== name;
     const section = sections.get(name);
-    if (scrollPositions.has(name)) section.scrollTop = scrollPositions.get(name);
-    void mount(name);
+    const restored = scrollPositions.read(scrollKey(name));
+    section.scrollTop = restored;
+    const initialScroll = section.scrollTop;
+    const ready = mount(name);
+    if (initialScroll !== restored) {
+      void Promise.resolve(ready).then(() => {
+        if (current === name && section.scrollTop === initialScroll) section.scrollTop = restored;
+      });
+    }
     setCurrentRail(rail, link => link.dataset.section === name);
-    if (focus || focusIsLeaving) section.focus({preventScroll:true});
+    if (focus) section.focus({preventScroll:true});
   }
 
   function stopTransition() {
@@ -72,14 +82,16 @@ export function setupScenes(mount) {
       const {left, top, right, bottom} = sections.get(current).getBoundingClientRect();
       veil.style.inset = `${top}px ${innerWidth-right}px ${innerHeight-bottom}px ${left}px`;
     }
-    active.animation = veil.animate([{opacity:0}, {opacity:1}], {duration:210, easing:"ease-in", fill:"both"});
+    const shore = body.dataset.sceneTransition === "shore";
+    const peak = shore ? 1 : .76;
+    active.animation = veil.animate([{opacity:0}, {opacity:peak}], {duration:shore?210:150, easing:"ease-in", fill:"both"});
     try {
       await active.animation.finished;
       if (transition !== active) return;
       render(name, focus);
       body.dataset.sceneEntering = name;
       const cover = active.animation;
-      active.animation = veil.animate([{opacity:1}, {opacity:0}], {duration:350, easing:"ease-out", fill:"both"});
+      active.animation = veil.animate([{opacity:peak}, {opacity:0}], {duration:320, easing:"ease-out", fill:"both"});
       cover.cancel();
       await active.animation.finished;
     } catch (error) {
@@ -113,7 +125,8 @@ export function setupScenes(mount) {
     if (pageLink && pageLink.origin === location.origin && pageLink.pathname !== "/" &&
         !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
-      navigateAcrossPages(pageLink);
+      rememberCurrent();
+      navigateAcrossPages(pageLink,{focus:keyboardClick(event)});
       return;
     }
     const link = event.target.closest('a[href^="#"], .front-app a[href^="/#"], .front-app .rail-brand[href="/"]');
@@ -121,7 +134,7 @@ export function setupScenes(mount) {
     const name = link.hash.slice(1) || "intro";
     if (!order.includes(name)) return;
     event.preventDefault();
-    navigate(name, true);
+    navigate(name, keyboardClick(event));
   });
 
   document.addEventListener("pointerdown", event => {
@@ -140,7 +153,10 @@ export function setupScenes(mount) {
     busy: () => Boolean(transition) || dragPointer !== null,
     navigate: link => {
       if (link.dataset.section) navigate(link.dataset.section, false);
-      else navigateAcrossPages(link);
+      else {
+        rememberCurrent();
+        navigateAcrossPages(link);
+      }
     },
   });
 

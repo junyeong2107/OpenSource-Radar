@@ -9,7 +9,9 @@ const base = new URL(process.env.RADAR_SOAK_URL ?? 'http://127.0.0.1:8814');
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname), 'Use a loopback fixture');
 const out = process.env.RADAR_SOAK_DIR ?? 'dist/review-soak';
 const minutes = Number(process.env.RADAR_SOAK_MINUTES ?? 30);
+const inputMode = process.env.RADAR_SOAK_INPUT ?? 'native';
 assert.ok(Number.isFinite(minutes) && minutes > 0);
+assert.ok(['native','scripted'].includes(inputMode));
 await mkdir(out, {recursive:true});
 const browser = await chromium.launch({channel:'chrome'});
 const context = await browser.newContext({viewport:{width:1440,height:900}});
@@ -19,7 +21,7 @@ const samples = [];
 const types = ['flow','relationships','combination','application'];
 const pending = new Set();
 const failures = [];
-const result = {browser:browser.version(), target:base.origin, minutes, samples, failures, cycles:0, reentries:0, drags:0, snapshots:[]};
+const result = {browser:browser.version(), target:base.origin, minutes, inputMode, samples, failures, cycles:0, reentries:0, drags:0, snapshots:[]};
 page.on('request', request=>{ if (request.url().startsWith(base.origin+'/api/')) pending.add(request); });
 for (const event of ['requestfinished','requestfailed']) page.on(event,request=>pending.delete(request));
 page.on('pageerror',error=>failures.push(error.message));
@@ -52,6 +54,17 @@ async function snapshot(name) {
   try { await session.send('HeapProfiler.takeHeapSnapshot'); }
   finally { session.off('HeapProfiler.addHeapSnapshotChunk',add); stream.end(); await finished(stream); }
   result.snapshots.push(file);
+}
+async function setQuery(query, value) {
+  if(inputMode==='native') {
+    if(value) await query.fill(value);
+    else await query.clear();
+    return;
+  }
+  await query.evaluate((input,text)=>{
+    input.value=text;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  },value);
 }
 async function exercise() {
   const cycle=result.cycles;
@@ -87,9 +100,9 @@ async function exercise() {
   await controls.locator('[data-graph-command=fit]').click();
   if (cycle%12===11) {
     const query=page.locator('.research-filters input[name=query]');
-    await query.fill('phase0646-no-match');
+    await setQuery(query,'phase0646-no-match');
     await graph.waitFor({state:'detached'});
-    await query.clear();
+    await setQuery(query,'');
     await graph.waitFor();
     await page.locator('[data-lab-mode=list]').click();
     await page.locator('.lab-research-list').waitFor();
@@ -130,9 +143,10 @@ try {
     frames.sort((a,b)=>a-b);
     await session.send('HeapProfiler.collectGarbage');
     const dom=await session.send('Memory.getDOMCounters');
+    const connectedElements=await page.evaluate(()=>document.querySelectorAll('*').length);
     const after=await metrics();
     const sample={label, elapsedSeconds:(now-started)/1000, cycles:result.cycles, drags:result.drags, reentries:result.reentries,
-      heapMiB:after.JSHeapUsedSize/1048576, documents:dom.documents, nodes:dom.nodes, listeners:dom.jsEventListeners,
+      heapMiB:after.JSHeapUsedSize/1048576, documents:dom.documents, nodes:dom.nodes, connectedElements, listeners:dom.jsEventListeners,
       taskPercent:100000*(before.TaskDuration-previousMetrics.TaskDuration)/(now-previousTime),
       p95Ms:frames[Math.floor(frames.length*.95)]??null, frameCount:frames.length};
     samples.push(sample);

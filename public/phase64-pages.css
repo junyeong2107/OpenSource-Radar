@@ -169,7 +169,14 @@ html[data-radar-workspace] .phase64-shell .page-head h1 {
   margin-bottom: 24px;
 }
 .phase64-shell .panel,
-.phase64-shell .metric { background: linear-gradient(155deg, var(--page-highlight), var(--panel)); }
+.phase64-shell .metric {
+  background: linear-gradient(155deg, var(--page-highlight), var(--panel));
+  border-color: var(--line);
+  border-radius: var(--workspace-panel-radius);
+}
+.phase64-shell :is(.panel, .page-head, .report-sheet) :is(button, a.button) {
+  border-radius: var(--workspace-control-radius);
+}
 .phase64-shell .panel-head { align-items: center; }
 .phase64-shell .panel-head h2 { color: var(--ink); }
 .phase64-shell .panel th { background: var(--page-table); }
@@ -177,7 +184,10 @@ html[data-radar-workspace] .phase64-shell .page-head h1 {
 .phase64-shell .panel :is(input, textarea, select) { background-color: var(--page-input); }
 .phase64-shell .table-scroll { border-radius: 7px; }
 .phase64-shell .workspace-folder-grid { margin-bottom: 18px; }
-.phase64-shell .report-sheet { background: linear-gradient(145deg, var(--page-highlight), var(--panel)); }
+.phase64-shell .report-sheet {
+  background: linear-gradient(145deg, var(--page-highlight), var(--panel));
+  border-radius: var(--workspace-panel-radius);
+}
 .phase64-shell .report-type { color: var(--accent); }
 .phase64-shell dialog::backdrop { background: #11121abd; }
 html[data-workspace-palette="light"] .phase64-shell .phase-file strong,

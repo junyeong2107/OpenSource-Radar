@@ -85,9 +85,13 @@
 .phase64-panel p { margin: 0; }
 .phase64-panel button { min-height: 30px; }
 .phase64-panel button:disabled { opacity: .55; cursor: default; }
-.phase64-dots { display: flex; gap: 4px; }
-.phase64-dots i { display: block; width: 8px; height: 8px; border: 1px solid #c4c2cd; }
-.phase64-dots i.is-fitted { background: #96a5ac; }
+.phase64-dots { display: flex; flex: none; gap: 5px; }
+.phase64-dots i { display: block; width: 8px; height: 8px; border: 1px solid #c4bdd2; border-radius: 50%; }
+.phase64-dots i.is-fitted {
+  background: #e6dff4;
+  border-color: #e6dff4;
+  box-shadow: 0 0 5px #dbcaef66;
+}
 .phase64-visual-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 @media (max-width: 720px) {
   .phase64-intro { min-height: 550px; height: min(72vh, 660px); border-radius: 8px; }

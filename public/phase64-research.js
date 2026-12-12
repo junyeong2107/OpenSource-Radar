@@ -8,6 +8,7 @@ const recordStates = {recorded:'저장 기록', proposed:'가설·제안', unkno
 const options = values => Object.entries(values).map(([key,label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join('');
 const localLink = (id) => `/projects/${encodeURIComponent(id)}`;
 const sliceSize = 36;
+const recentDetailsMs = 30_000;
 const nodeAppearance = ['id','title','kind','column','row','status'];
 const edgeAppearance = ['id','from','to','label','kind','status','directed'];
 function sameAppearance(left,right,fields) {
@@ -46,6 +47,7 @@ export function mountResearch(root) {
   let targetRecords=[];
   let mode='flow', graphType='flow', selectedItem, limit=sliceSize, complete=false, loading=false, failure=false;
   let detailsOpen=true, detailsRequest, detailsFrame, graph, currentGraph;
+  let recentDetails;
 
   function project(id) { return supplemental?.projects?.get(id) ?? projects.get(id) ?? {id}; }
   function byRelation(item) { return relationEndpoints(item).map(id=>project(id)); }
@@ -188,12 +190,14 @@ export function mountResearch(root) {
         detailsFrame=undefined;
         const request=new AbortController();
         detailsRequest=request;
+        const requestedRelation=relation;
         let data;
-        try { data=await loadResearchDetails(relation,{signal:request.signal}); }
+        try { data=await loadResearchDetails(requestedRelation,{signal:request.signal}); }
         catch { data={warnings:['request']}; }
         if (detailsRequest!==request || request.signal.aborted) return;
         detailsRequest=undefined;
         supplemental=data;
+        if(!data.warnings?.length) recentDetails={relation:requestedRelation,data,expires:performance.now()+recentDetailsMs};
         render();
       });
     });
@@ -246,7 +250,7 @@ export function mountResearch(root) {
     if (relation!==next) {
       cancelDetails();
       relation=next;
-      supplemental=undefined;
+      supplemental=recentDetails?.relation===next && performance.now()<recentDetails.expires ? recentDetails.data : undefined;
       selectedItem=undefined;
     }
     render();
@@ -265,6 +269,7 @@ export function mountResearch(root) {
   }
   async function refresh() {
     if (loading) return;
+    recentDetails=undefined;
     loading=true; failure=false;
     render();
     function ingest(data) {
@@ -309,5 +314,5 @@ export function mountResearch(root) {
     event.preventDefault();
     activate(tabs[(index+offset+tabs.length)%tabs.length].dataset.labMode,true);
   });
-  void refresh();
+  return refresh();
 }
