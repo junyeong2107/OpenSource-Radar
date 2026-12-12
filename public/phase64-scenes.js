@@ -1,140 +1,177 @@
-import {animatePageEntry, blocksNavigation, createScrollMemory, keyboardClick, navigateAcrossPages, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+import {blocksNavigation, createScrollMemory, keyboardClick, routeKey, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
 
-const order = ["intro", "discovery", "research", "workspace"];
+const workScenes = ["discovery", "research", "workspace"];
 const pieces = "[data-intro-piece], [data-intro-berth]";
+const pageRoutes = /^\/(?:(?:projects|reports)\/[a-zA-Z0-9._:%-]+|new|trending|underrated|dashboard|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/;
 
-function readRoute() {
+function readScene() {
+  if (location.pathname !== "/") return "page";
   const hash = location.hash.slice(1);
-  return order.includes(hash) ? hash : "intro";
+  return workScenes.includes(hash) ? hash : "intro";
 }
 
-function transitionFor(from, to) {
-  if (from === "intro" || to === "intro") return "shore";
-  if ([from, to].includes("workspace")) return "archive";
-  return "network";
+function currentMenu(name, path, link) {
+  if (name !== "page") return link.dataset.section === name;
+  if (path.startsWith("/reports/")) return link.dataset.workspacePage === "reports";
+  if (path.startsWith("/projects/") || ["/new", "/trending", "/underrated"].includes(path)) {
+    return link.dataset.section === "discovery";
+  }
+  if (["/technical", "/applications", "/combinations", "/monetization"].includes(path)) {
+    return link.dataset.section === "research";
+  }
+  return link.dataset.workspacePage === path.slice(1);
 }
 
-export function setupScenes(mount) {
+export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar}) {
   const {body} = document;
   const header = document.querySelector(".front-top");
   const app = document.querySelector(".front-app");
   const veil = document.querySelector(".scene-veil");
   const rail = app.querySelector(".workspace-rail");
-  const sections = new Map(order.map(name => [name, document.getElementById(name)]));
+  const main = document.getElementById("content");
+  const sections = new Map(["intro", ...workScenes].map(name => [name, document.getElementById(name)]));
+  sections.set("page", main);
   const intro = sections.get("intro");
-  const scrollPositions = createScrollMemory();
-  const scrollKey = name => name === "intro" ? "/" : `/#${name}`;
+  const skip = document.querySelector(".skip");
+  const scroll = createScrollMemory();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let current;
-  let transition;
+  let current, displayed, pending, animation;
   let dragPointer = null;
   let touch;
 
   function rememberCurrent() {
-    if (current && current !== "intro") scrollPositions.save(scrollKey(current), sections.get(current).scrollTop);
+    if (current === "page") rememberContent();
+    else if (current && current !== "intro") scroll.save(displayed.key, sections.get(current).scrollTop);
   }
   window.addEventListener("pagehide", rememberCurrent);
 
-  function render(name, focus) {
-    if (current !== name) rememberCurrent();
+  function render(request, update) {
+    const {name, key, path, focus} = request;
+    const section = sections.get(name);
     current = name;
+    displayed = request;
     body.dataset.scene = name;
     header.hidden = name !== "intro";
     app.hidden = name === "intro";
-    for (const [key, section] of sections) section.hidden = key !== name;
-    const section = sections.get(name);
-    const restored = scrollPositions.read(scrollKey(name));
-    section.scrollTop = restored;
-    const initialScroll = section.scrollTop;
-    const ready = mount(name);
-    if (initialScroll !== restored) {
-      void Promise.resolve(ready).then(() => {
-        if (current === name && section.scrollTop === initialScroll) section.scrollTop = restored;
-      });
+    skip.href = "#" + section.id;
+    for (const [id, view] of sections) view.hidden = id !== name;
+    setCurrentRail(rail, link => currentMenu(name, path, link));
+    updatePageToolbar(path);
+    if (update) update();
+    if (name !== "page") {
+      const restored = scroll.read(key);
+      section.scrollTop = restored;
+      const before = section.scrollTop;
+      document.title = "OpenSource Radar";
+      const ready = mount(name);
+      if (before !== restored) {
+        void Promise.resolve(ready).then(() => {
+          if (displayed === request && section.scrollTop === before) section.scrollTop = restored;
+        });
+      }
     }
-    setCurrentRail(rail, link => link.dataset.section === name);
     if (focus) section.focus({preventScroll:true});
+    else if (!app.hidden && document.activeElement === section) section.blur();
   }
 
-  function stopTransition() {
-    if (!transition) return;
-    transition.animation?.cancel();
-    transition = null;
+  function clearTransition() {
+    animation?.cancel();
+    animation = undefined;
     veil.style.removeProperty("inset");
     delete body.dataset.sceneTransition;
     delete body.dataset.sceneDirection;
     delete body.dataset.sceneEntering;
   }
 
-  async function show(name, focus = false) {
-    if (transition?.target === name || (current === name && !transition)) return;
-    stopTransition();
-    if (!current || current === name || motion.matches) {
-      render(name, focus);
+  async function present(request, update) {
+    if (pending !== request) return;
+    const {name, path} = request;
+    if (!displayed || motion.matches || (current === name && displayed.path === path)) {
+      render(request, update);
       return;
     }
-    const active = {target:name, focus};
-    transition = active;
-    const forward = order.indexOf(name) > order.indexOf(current);
-    body.dataset.sceneTransition = transitionFor(current, name);
-    body.dataset.sceneDirection = forward ? "forward" : "reverse";
-    if (body.dataset.sceneTransition !== "shore") {
+    const shore = current === "intro" || name === "intro";
+    const anchors = [...rail.querySelectorAll(":scope > a")];
+    const next = anchors.findIndex(link => currentMenu(name, path, link));
+    const active = anchors.findIndex(link => link.getAttribute("aria-current") === "page");
+    body.dataset.sceneTransition = shore ? "shore" : "network";
+    body.dataset.sceneDirection = next < active ? "reverse" : "forward";
+    if (!shore) {
       const {left, top, right, bottom} = sections.get(current).getBoundingClientRect();
-      veil.style.inset = `${top}px ${innerWidth-right}px ${innerHeight-bottom}px ${left}px`;
+      veil.style.inset = top+"px "+(innerWidth-right)+"px "+(innerHeight-bottom)+"px "+left+"px";
     }
-    const shore = body.dataset.sceneTransition === "shore";
     const peak = shore ? 1 : .76;
-    active.animation = veil.animate([{opacity:0}, {opacity:peak}], {duration:shore?210:150, easing:"ease-in", fill:"both"});
+    animation = veil.animate([{opacity:0}, {opacity:peak}], {duration:shore?210:150, easing:"ease-in", fill:"both"});
     try {
-      await active.animation.finished;
-      if (transition !== active) return;
-      render(name, focus);
+      await animation.finished;
+      if (pending !== request) return;
+      render(request, update);
       body.dataset.sceneEntering = name;
-      const cover = active.animation;
-      active.animation = veil.animate([{opacity:peak}, {opacity:0}], {duration:320, easing:"ease-out", fill:"both"});
+      const cover = animation;
+      animation = veil.animate([{opacity:peak}, {opacity:0}], {duration:320, easing:"ease-out", fill:"both"});
       cover.cancel();
-      await active.animation.finished;
+      await animation.finished;
     } catch (error) {
       if (error.name !== "AbortError") throw error;
+      if (pending === request && displayed !== request) render(request, update);
     } finally {
-      if (transition === active) stopTransition();
+      if (pending === request) clearTransition();
     }
   }
 
-  function navigate(name, focus) {
-    if (readRoute() !== name) history.pushState(null, "", `#${name}`);
-    void show(name, focus);
+  async function show({focus=false, scrollTop}={}) {
+    const key = routeKey();
+    if (pending?.key === key || (!pending && displayed?.key === key)) return;
+    const request = {name:readScene(), path:location.pathname, key, focus};
+    pending = request;
+    clearTransition();
+    try {
+      if (request.name === "page") {
+        if (!displayed) render(request);
+        await loadPage({scrollTop, presentPage:update=>present(request, update)});
+      } else {
+        await present(request);
+      }
+    } finally {
+      if (pending === request) pending = undefined;
+    }
   }
 
+  function navigate(url, options) {
+    const target = new URL(url, location.origin);
+    const key = target.pathname + target.search + target.hash;
+    if (key === routeKey()) return;
+    rememberCurrent();
+    document.querySelector("dialog[open]")?.close();
+    document.querySelector(".section-menu").open = false;
+    history.pushState(null, "", key);
+    void show(options);
+  }
   function enter(focus = false) {
-    if (!transition && dragPointer === null && current === "intro") navigate("discovery", focus);
+    if (!pending && dragPointer === null && current === "intro") navigate("/#discovery", {focus});
   }
 
-  function restoreRoute() { void show(readRoute()); }
+  function restoreRoute() {
+    if (pending?.key === routeKey() || displayed?.key === routeKey() && !pending) return;
+    rememberCurrent();
+    void show();
+  }
   window.addEventListener("popstate", restoreRoute);
   window.addEventListener("hashchange", restoreRoute);
-  motion.addEventListener("change", () => {
-    if (!motion.matches || !transition) return;
-    const {target, focus} = transition;
-    stopTransition();
-    render(target, focus);
-  });
+  motion.addEventListener("change", () => { if (motion.matches) clearTransition(); });
 
   document.addEventListener("click", event => {
-    const pageLink = event.target.closest('a[href^="/"]:not([target]):not([download])');
-    if (pageLink && pageLink.origin === location.origin && pageLink.pathname !== "/" &&
-        !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    const link = event.target.closest("a[href]");
+    if (!link || link.origin !== location.origin || link.target || link.hasAttribute("download") ||
+        event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (link === skip) {
       event.preventDefault();
-      rememberCurrent();
-      navigateAcrossPages(pageLink,{focus:keyboardClick(event)});
+      sections.get(current)?.focus({preventScroll:true});
       return;
     }
-    const link = event.target.closest('a[href^="#"], .front-app a[href^="/#"], .front-app .rail-brand[href="/"]');
-    if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const name = link.hash.slice(1) || "intro";
-    if (!order.includes(name)) return;
+    if (link.pathname !== "/" && !pageRoutes.test(link.pathname)) return;
     event.preventDefault();
-    navigate(name, keyboardClick(event));
+    navigate(link.href, {focus:keyboardClick(event)});
   });
 
   document.addEventListener("pointerdown", event => {
@@ -150,14 +187,8 @@ export function setupScenes(mount) {
 
   setupWheelNavigation({
     rail, content: app.querySelector(".front-content"), intro, enter,
-    busy: () => Boolean(transition) || dragPointer !== null,
-    navigate: link => {
-      if (link.dataset.section) navigate(link.dataset.section, false);
-      else {
-        rememberCurrent();
-        navigateAcrossPages(link);
-      }
-    },
+    busy: () => Boolean(pending) || dragPointer !== null,
+    navigate: link => navigate(link.href),
   });
 
   document.addEventListener("keydown", event => {
@@ -171,7 +202,7 @@ export function setupScenes(mount) {
 
   intro.addEventListener("touchstart", event => {
     const finger = event.touches[0];
-    if (event.touches.length !== 1 || event.target.closest(`${pieces}, button, a`) || blocksNavigation(event.target) || transition) {
+    if (event.touches.length !== 1 || event.target.closest(pieces+", button, a") || blocksNavigation(event.target) || pending) {
       touch = null;
       return;
     }
@@ -189,6 +220,6 @@ export function setupScenes(mount) {
     enter();
   }, {passive:true});
 
-  void show(readRoute());
-  animatePageEntry(sections.get(readRoute()));
+  void show();
+  return navigate;
 }

@@ -299,23 +299,10 @@ async function verifySidebarJourney() {
   const context=await browser.newContext({viewport:{width:1440,height:900},recordVideo:{dir:output,size:{width:1280,height:800}}});
   await context.addInitScript(()=>{
     window.__reviewTransitions=[];
-    const record=(kind,transition)=>transition?.ready.then(()=>{
-      const animation=getComputedStyle(document.documentElement,'::view-transition-new(radar-content)').animationName;
-      window.__reviewTransitions.push({kind,path:location.pathname+location.hash,animation});
-    },()=>{});
-    addEventListener('animationstart',event=>{
-      if(event.animationName==='radar-content-enter'&&event.target.matches?.('[data-rail-enter]')){
-        window.__reviewTransitions.push({kind:'document',path:location.pathname+location.hash,animation:event.animationName});
-      }
-    },true);
-    if(document.startViewTransition){
-      const start=document.startViewTransition.bind(document);
-      document.startViewTransition=(...args)=>{
-        const transition=start(...args);
-        record('content',transition);
-        return transition;
-      };
-    }
+    new MutationObserver(()=>{
+      const style=document.body?.dataset.sceneTransition;
+      if(style) window.__reviewTransitions.push({path:location.pathname+location.hash,style});
+    }).observe(document,{subtree:true,attributes:true,attributeFilter:["data-scene-transition"]});
   });
   const page=await context.newPage();
   const journey=[];
@@ -327,10 +314,15 @@ async function verifySidebarJourney() {
     const destinations=[...railRoutes.slice(1),...railRoutes.slice(0,-1).reverse()];
     const rail=page.locator('.workspace-rail');
     let previous=railRoutes[0];
+    const shell=await page.evaluateHandle(()=>[document.querySelector('.workspace-rail'),document.querySelector('.topbar .workspace-search')]);
+    const frame=async()=>page.evaluate(([rail,search])=>{
+      const rect=el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];};
+      return [rect(rail),rect(search),rect(document.querySelector('.front-view:not([hidden]),#content:not([hidden])'))];
+    },shell);
+    const bounds=await frame();
     for(const [index,path] of destinations.entries()){
       const direction=index<railRoutes.length-1?1:-1;
-      const mode=previous.startsWith('/#')&&path.startsWith('/#')?'scene':
-        previous.startsWith('/#')||path.startsWith('/#')?'document':'content';
+      const mode='network';
       if(previous==='/reports'&&path==='/ideas'){
         const content=page.locator('#content');
         await content.evaluate(el=>{
@@ -349,27 +341,15 @@ async function verifySidebarJourney() {
       await rail.hover({position:{x:70,y:114}});
       await page.waitForTimeout(260);
       await page.mouse.wheel(0,direction*130);
-      if(mode==='scene'){
-        await page.waitForFunction(()=>document.body.hasAttribute('data-scene-transition'));
-      }
-      try {
-        await page.waitForURL(base+path,{waitUntil:'commit',timeout:20000});
-      } catch(error) {
-        throw new Error(`Navigation from ${previous} to ${path} stopped at ${page.url()}.`,{cause:error});
-      }
-      if(mode!=='scene'){
-        try {
-          await page.waitForFunction(({mode,path})=>window.__reviewTransitions.some(event=>event.kind===mode&&event.path===path&&event.animation==='radar-content-enter'),{mode,path},{timeout:10000});
-        } catch (error) {
-          const observed=await page.evaluate(()=>window.__reviewTransitions);
-          throw new Error(`Missing ${mode} animation for ${previous} → ${path}. Observed ${JSON.stringify(observed)}.`,{cause:error});
-        }
-      }
+      await page.waitForURL(base+path);
+      await page.waitForFunction(path=>window.__reviewTransitions.some(event=>event.path===path&&event.style==="network"),path);
+      await page.waitForFunction(path=>document.querySelector('.workspace-rail [aria-current="page"]')?.getAttribute("href")===path,path);
+      assert.deepEqual(await frame(),bounds,"Sidebar, toolbar and content bounds persist across each route");
+      assert.ok(await page.evaluate(([rail,search])=>rail.isConnected&&search.isConnected,shell));
+      assert.equal(await page.locator('.front-view:focus-visible,#content:focus-visible').count(),0);
       await spotlight(page,path);
       await page.waitForFunction(()=>
-        !document.body.hasAttribute('data-scene-transition') &&
-        !document.querySelector('#content[aria-busy=true], [data-rail-enter]') &&
-        (!CSS.supports('selector(:active-view-transition)') || !document.documentElement.matches(':active-view-transition')));
+        !document.body.hasAttribute('data-scene-transition') && !document.querySelector('#content[aria-busy=true]'));
       assert.equal(await page.locator('.scene-jump,.scene-rail-jump').count(),0);
       journey.push({from:previous,to:path,direction,animation:mode});
       previous=path;
@@ -378,19 +358,29 @@ async function verifySidebarJourney() {
     await rail.locator('a[href="/reports"]').click();
     await spotlight(page,'/reports');
     await page.waitForFunction(()=>window.__reviewTransitions.some(event=>
-      event.kind==='document'&&event.path==='/reports'&&event.animation==='radar-content-enter'));
+      event.style==='network'&&event.path==='/reports'));
     const report=page.locator('#content a[href^="/reports/"]').first();
     const path=await report.getAttribute('href');
     await report.click();
     await page.waitForURL(base+path);
-    await page.waitForFunction(path=>window.__reviewTransitions.some(event=>event.kind==='content'&&event.path===path),path);
-    await page.locator('#content .page-head').waitFor();
+    await page.waitForFunction(path=>window.__reviewTransitions.some(event=>event.style==='network'&&event.path===path),path);
+    await page.locator('#content .report-sheet').waitFor();
+    await page.waitForFunction(()=>!document.body.hasAttribute('data-scene-transition'));
     assert.equal(await rail.locator('a[aria-current="page"]').getAttribute('href'),'/reports');
     await page.evaluate(()=>{window.__reviewTransitions=[];});
     await page.goBack();
+    await page.waitForFunction(()=>document.querySelector('.workspace-rail [aria-current=page]')?.getAttribute('href')==='/reports');
     await spotlight(page,'/reports');
-    await page.waitForFunction(()=>window.__reviewTransitions.some(event=>event.kind==='content'&&event.path==='/reports'));
-    return {journey,menuClick:true,details:true,centralScroll:true};
+    await page.waitForFunction(()=>window.__reviewTransitions.some(event=>event.style==='network'&&event.path==='/reports'));
+    await page.evaluate(()=>{
+      const rail=document.querySelector('.workspace-rail');
+      for (const path of ['/#workspace','/ideas','/search']) rail.querySelector('a[href="'+path+'"]').click();
+    });
+    await page.waitForFunction(()=>document.querySelector('.workspace-rail [aria-current=page]')?.getAttribute('href')==='/search' &&
+      !document.body.hasAttribute('data-scene-transition') && !document.querySelector('#content[aria-busy=true]'));
+    await spotlight(page,'/search');
+    assert.deepEqual(await frame(),bounds);
+    return {journey,menuClick:true,details:true,centralScroll:true,rapidNavigation:true};
   }finally{
     const video=page.video();
     await context.close();

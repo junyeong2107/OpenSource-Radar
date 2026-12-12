@@ -1,5 +1,5 @@
 import {exportRecords} from "/export.js";
-import {animatePageEntry, createScrollMemory, keyboardClick, navigateAcrossPages, routeKey, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+import {createScrollMemory, routeKey} from "/phase64-navigation.js";
 
 const isOwner=document.documentElement.hasAttribute("data-radar-owner");
 import { renderFolder, reportType } from "/phase64-documents.js";
@@ -296,48 +296,24 @@ function projectParams(path) {
   return params;
 }
 const pageContent=$("#content");
-const rail=$(".workspace-rail");
 const scrollMemory=createScrollMemory();
-const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
-let pageTransition;
-let displayedRoute;
-function rememberContent() {
+let displayedRoute, navigate;
+export function rememberContent() {
   if(displayedRoute)scrollMemory.save(displayedRoute,pageContent.scrollTop);
 }
-window.addEventListener("pagehide",rememberContent);
-function presentPage(update, animate) {
-  if (!animate || reduceMotion.matches) return update();
-  if (!document.startViewTransition) {
-    update();
-    pageContent.animate([{opacity:.4,transform:"translateY(8px)"},{opacity:1,transform:"none"}],
-      {duration:280,easing:"ease-out"});
-    return;
-  }
-  pageTransition?.skipTransition();
-  const transition=document.startViewTransition(update);
-  pageTransition=transition;
-  void transition.ready.catch(()=>{});
-  void transition.finished.catch(()=>{}).finally(()=>{
-    if(pageTransition===transition) pageTransition=undefined;
-  });
-  return transition.updateCallbackDone;
+export function connectPageNavigation(handler) { navigate=handler; }
+export function updatePageToolbar(path) {
+  nav();
+  $("#quick").value=path==="/search"?query().get("q")??"":"";
 }
 
-async function route({refresh=false, scrollTop=scrollMemory.read(routeKey()), animate=false}={}) {
+async function route({refresh=false, scrollTop=scrollMemory.read(routeKey()), presentPage=update=>update()}={}) {
   const seq=++routeSeq;
   const destination=routeKey();
   clearTimeout(growthTimer);
-  if(!refresh && !animate) activeDetail=undefined;
-  nav();
   const path=location.pathname, match=path.match(/^\/(projects|reports)\/([^/]+)$/);
-  const workspacePage=match?.[1]==="reports"?"reports":path.slice(1);
-  const section=match?.[1]==="projects"||["/new","/trending","/underrated"].includes(path) ? "discovery" :
-    path==="/technical"||Object.hasOwn(ideaViews,path) ? "research" : null;
-  setCurrentRail(rail, link => link.dataset.workspacePage===workspacePage || Boolean(section && link.dataset.section===section));
   const params=query();
-  $("#quick").value=path==="/search"?params.get("q")??"":"";
-  if(!refresh && !animate) pageContent.innerHTML=empty("자료를 불러오는 중입니다.");
-  if(animate) pageContent.setAttribute("aria-busy","true");
+  pageContent.setAttribute("aria-busy","true");
   try {
     let next, detail, render;
     if(match) {
@@ -377,51 +353,43 @@ async function route({refresh=false, scrollTop=scrollMemory.read(routeKey()), an
       next={list,ideas,relations,reports};
       render=()=>projectList(path);
     }
-    if(seq!==routeSeq)return;
+    if(seq!==routeSeq||destination!==routeKey())return;
     next.names=new Map([...(Array.isArray(next.projects)?next.projects:[]),...(next.ideas?.projects??[]),...(next.relations?.projects??[])].map(p=>[p.id,p]));
     const position = refresh ? pageContent.scrollTop : scrollTop;
     await presentPage(() => {
-      if(seq!==routeSeq)return;
+      if(seq!==routeSeq||destination!==routeKey())return;
       data=next;
       activeDetail=detail;
       pageContent.innerHTML=render();
       pageContent.scrollTop=position;
       displayedRoute=destination;
-    },animate);
-    if(seq!==routeSeq)return;
+    });
+    if(seq!==routeSeq||destination!==routeKey())return;
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
     if(path==="/ideas" && params.get("create")==="idea") {
       params.delete("create");
-      history.replaceState(null,"",path+toQuery(params));
+      history.replaceState(history.state,"",path+toQuery(params));
+      displayedRoute=routeKey();
       if(isOwner)editIdea();
     }
     if(path==="/dashboard"||path==="/trending") {
       const items=next.increasingProjects??next.list?.items??[];
       const expirations=items.flatMap(p=>["stars","forks"].map(key=>Date.parse(p.growth?.[key]?.expiresAt))).filter(t=>t>=Date.now());
       const delay=Math.max(50,Math.min(60000,...expirations.map(t=>t-Date.now()+1)));
-      growthTimer=setTimeout(()=>route({refresh:true}),delay);
+      growthTimer=setTimeout(()=>{if(!pageContent.hidden)route({refresh:true});},delay);
     }
   } catch(err) {
-    if(seq!==routeSeq)return;
+    if(seq!==routeSeq||destination!==routeKey())return;
     await presentPage(() => {
-      if(seq!==routeSeq)return;
+      if(seq!==routeSeq||destination!==routeKey())return;
       pageContent.innerHTML=header("자료를 불러올 수 없습니다.")+panel("요청 결과",`<p>${esc(err.message)}</p>`,btn("다시 시도","reload"));
-    },animate);
+    });
   } finally {
     if(seq===routeSeq) pageContent.removeAttribute("aria-busy");
   }
 }
-let routedPath=location.pathname;
 function go(url,{scroll=true, focus=false}={}) {
-  const fromPosition=pageContent.scrollTop;
-  rememberContent();
-  history.pushState(null,"",url);
-  const animate=routedPath!==location.pathname;
-  routedPath=location.pathname;
-  $(".section-menu").open=false;
-  if(focus) pageContent.focus({preventScroll:true});
-  else if(scroll && pageContent.contains(document.activeElement)) document.activeElement.blur();
-  route({scrollTop:scroll ? scrollMemory.read(routeKey()) : fromPosition,animate});
+  navigate(url,{focus,scrollTop:scroll ? undefined : pageContent.scrollTop});
 }
 function alter(updates,{reset=true}={}) {
   const q=query();
@@ -705,16 +673,6 @@ document.addEventListener("click",async e=>{
     try{await actions[b.dataset.action](b);}catch(err){notify(err.message);}
     return;
   }
-  const a=e.target.closest("a[href]");
-  if(!a||a.target||a.download||a.hasAttribute("download")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!a.getAttribute("href").startsWith("/"))return;
-  e.preventDefault();
-  if(a.pathname === "/"){
-    rememberContent();
-    navigateAcrossPages(a,{focus:keyboardClick(e)});
-    return;
-  }
-  if(dialog.open)dialog.close();
-  go(a.pathname+a.search,{focus:keyboardClick(e)});
 });
 document.addEventListener("change",e=>{
   const input=e.target;
@@ -732,23 +690,6 @@ document.addEventListener("change",e=>{
   if(input.checked&&selected.size>=4){input.checked=false;return notify("한 번에 최대 네 프로젝트를 비교할 수 있습니다.");}
   if(input.checked)selected.add(input.dataset.compare);else selected.delete(input.dataset.compare);
   $("#compare-count").textContent="비교 "+selected.size+"개";
-});
-window.addEventListener("popstate",()=>{
-  rememberContent();
-  const animate=routedPath!==location.pathname;
-  routedPath=location.pathname;
-  route({animate});
-});
-setupWheelNavigation({
-  rail, content:pageContent,
-  busy: () => Boolean(pageTransition) || pageContent.hasAttribute("aria-busy"),
-  navigate: link => {
-    if(link.pathname === "/") {
-      rememberContent();
-      navigateAcrossPages(link);
-    }
-    else go(link.pathname+link.search);
-  },
 });
 document.addEventListener("keydown",e=>{
   if(e.defaultPrevented||dialog.open)return;
@@ -780,4 +721,4 @@ $("#theme").addEventListener("click",()=>{
   const next=themes[(themes.indexOf(current)+1)%themes.length];
   useTheme(next);localStorage.setItem("radar-theme",next);
 });
-void route().then(()=>animatePageEntry(pageContent));
+export {route as loadPage};

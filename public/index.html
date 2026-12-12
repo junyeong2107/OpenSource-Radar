@@ -4,13 +4,24 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="GitHub 오픈소스 분석과 보고서 보관함">
 <title>OpenSource Radar</title><link rel="icon" href="/icon.svg">
-<link rel="stylesheet" href="/radar.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/phase64.css"><link rel="stylesheet" href="/phase64-pages.css"><script src="/radar.js" type="module"></script>
+<link rel="stylesheet" href="/radar.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/phase64.css"><link rel="stylesheet" href="/phase64-pages.css">
+<link rel="stylesheet" href="/phase64-intro.css"><link rel="stylesheet" href="/phase64-lab.css"><link rel="stylesheet" href="/phase64-graph.css"><link rel="stylesheet" href="/phase64-research.css"><link rel="stylesheet" href="/phase64-archive.css"><link rel="stylesheet" href="/phase64-scenes.css">
+<script src="/phase64-home.js" type="module"></script>
 </head>
-<body class="phase64-shell">
+<body class="phase64-shell" data-scene="page">
 <a class="skip" href="#content">본문으로 이동</a>
-<div class="layout">
+<header class="front-top" hidden>
+  <a class="front-brand" href="/"><img src="/icon.svg" width="24" height="18" alt=""> OpenSource Radar</a>
+  <nav aria-label="주 메뉴">
+    <a href="/#discovery">기술 탐색</a>
+    <a href="/#research">연결 연구</a>
+    <a href="/#workspace">보관함</a>
+  </nav>
+</header>
+<section id="intro" class="phase64-intro" tabindex="-1" hidden></section>
+<div class="layout front-app">
   <!-- workspace-rail -->
-  <div class="workspace">
+  <div class="workspace front-content">
     <header class="topbar">
       <div class="workspace-tools" role="group" aria-label="검색과 탐색">
       <form id="quick-search" class="quick-search workspace-search" action="/search" role="search">
@@ -29,8 +40,18 @@
       <button type="button" class="primary" data-owner-only data-action="create">등록</button>
       </div>
     </header>
+    <section id="discovery" class="front-view" tabindex="-1" hidden></section>
+    <section id="research" class="front-view" tabindex="-1" hidden></section>
+    <section id="workspace" class="front-view" tabindex="-1" hidden></section>
     <main id="content" tabindex="-1"><p class="panel empty">저장된 데이터를 불러오는 중입니다.</p></main>
   </div>
+</div>
+<div class="scene-veil" aria-hidden="true">
+  <svg class="scene-traces" viewBox="0 0 800 420" fill="none" preserveAspectRatio="xMidYMid meet" focusable="false">
+    <path pathLength="1" transform="translate(0 420) scale(1 -1)" d="M70 210h114c98 0 74-110 173-110h89c92 0 72 110 171 110h112"/>
+    <path pathLength="1" d="M70 210h114c98 0 74-110 173-110h89c92 0 72 110 171 110h112"/>
+    <path pathLength="1" d="M70 210h659"/>
+  </svg>
 </div>
 <dialog id="dialog"><div id="dialog-body"></div></dialog>
 <div id="notice" role="status" aria-live="polite"></div>

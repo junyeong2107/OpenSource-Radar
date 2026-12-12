@@ -3,7 +3,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 const assets = {};
 const workspaceRail = await readFile(new URL("./public/workspace-rail.html", import.meta.url), "utf8");
 for (const [path, file, type] of [
-  ["/", "phase64-home.html", "text/html; charset=utf-8"],
+  ["/", "index.html", "text/html; charset=utf-8"],
   ["/workspace-shell.html", "index.html", "text/html; charset=utf-8"],
   ["/home.css", "home.css", "text/css; charset=utf-8"],
   ["/workspace.css", "workspace.css", "text/css; charset=utf-8"],
@@ -37,7 +37,14 @@ for (const [path, file, type] of [
   ["/integration.md", "../INTEGRATION.md", "text/markdown; charset=utf-8"],
 ]) {
   const content = await readFile(new URL("./public/" + file, import.meta.url), "utf8");
-  assets[path] = [type, type.startsWith("text/html") ? content.replace("<!-- workspace-rail -->", workspaceRail) : content];
+  let markup = type.startsWith("text/html") ? content.replace("<!-- workspace-rail -->", workspaceRail) : content;
+  if (path === "/") {
+    markup = markup.replace('data-scene="page"', 'data-scene="intro"')
+      .replace('<header class="front-top" hidden>', '<header class="front-top">')
+      .replace('class="phase64-intro" tabindex="-1" hidden', 'class="phase64-intro" tabindex="-1"')
+      .replace('<div class="layout front-app">', '<div class="layout front-app" hidden>');
+  }
+  assets[path] = [type, markup];
 }
 assets["/shore.webp"] = ["image/webp", (await readFile(new URL("./public/shore.webp", import.meta.url))).toString("base64")];
 for (const path of Object.keys(assets).filter(path=>path.startsWith("/phase64")||

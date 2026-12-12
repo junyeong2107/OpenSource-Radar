@@ -1,31 +1,3 @@
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-app {
-  background: #171824;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail {
-  padding: 15px clamp(14px,1.25vw,22px);
-  background: linear-gradient(155deg,#1c1d2c,#171821 66%,#202033);
-  border-color: #333347;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .rail-brand {
-  min-height: 60px; padding: 6px 8px 16px; margin-bottom: 11px;
-  font-size: clamp(14px,1.1vw,16px); letter-spacing: -.035em;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail a:not(.rail-brand) {
-  min-height: 43px; padding-inline: 13px; font-size: clamp(13px,1vw,16px);
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail a[aria-current] {
-  border: 1px solid #675778;
-  background: linear-gradient(135deg,#4b405f,#353047);
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail .rail-break:nth-of-type(2) {
-  border-top: 1px solid #38394a; margin-top: 15px; padding-top: 13px;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .rail-management { border-top: 1px solid #38394a; padding-top: 9px; }
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-toolbar {
-  background: linear-gradient(110deg,#1e1f2e,#191a27); border-color: #424053;
-}
-.radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-view { padding-inline: var(--workspace-gutter); }
-.radar-front #workspace { background: radial-gradient(ellipse at 72% 9%,#25213780,transparent 47%),linear-gradient(145deg,#14151f,#1b1c2b); }
 #workspace .archive-heading { position: relative; isolation: isolate; min-height: 96px; margin-bottom: 7px; }
 #workspace .archive-heading h2 { display: flex; align-items: center; gap: 17px; font-size: clamp(27px,2.3vw,39px); }
 #workspace .archive-heading h2 .archive-icon { width: 37px; height: 37px; fill: #5a4d77; }
@@ -68,11 +40,6 @@
   #workspace .archive-query { grid-column: 1 / -1; }
 }
 @media (max-width: 700px) {
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-app { grid-template-columns: minmax(0,1fr); }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .front-view { padding-inline: 12px; }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail { padding: 7px 9px; }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .workspace-rail a:not(.rail-brand) { min-height: 44px; }
-  .radar-front:is([data-scene="research"],[data-scene="workspace"]) .rail-management { border: 0; padding: 0; }
   #workspace .archive-heading { align-items: flex-start; }
   .archive-radar { right: 0; top: -14px; opacity: .45; }
   .archive-tabs { gap: 4px; }

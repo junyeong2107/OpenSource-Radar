@@ -91,7 +91,6 @@
 .rail-break { margin:9px 9px 3px;color:#a7a7bc;font-size:11px;font-weight:650; }
 .rail-foot { margin-top:auto; }
 .rail-management { margin-top:auto; }
-.radar-front[data-scene="discovery"] .rail-brand img { width:20px;height:16px; }
 html:not([data-radar-owner]) .radar-front [data-owner-only] {display:none;}
 .archive-heading,.archive-label { display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap; }
 .archive-heading { margin-bottom:28px; }
@@ -193,29 +192,3 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
   .front-view:not([hidden]) {animation:none;}
   .phase-file-sheet {transition:none;}
 }
-.radar-front .workspace-rail, .phase64-shell .workspace-rail { view-transition-name: radar-rail; }
-.front-toolbar, .phase64-shell .topbar { view-transition-name: radar-toolbar; }
-.radar-front .front-view:not([hidden]), .phase64-shell #content { view-transition-name: radar-content; }
-
-::view-transition-group(root),
-::view-transition-group(radar-rail),
-::view-transition-group(radar-toolbar),
-::view-transition-new(root),
-::view-transition-new(radar-rail),
-::view-transition-new(radar-toolbar) { animation: none; }
-::view-transition-old(root),
-::view-transition-old(radar-rail),
-::view-transition-old(radar-toolbar) { display: none; }
-::view-transition-group(radar-content) { animation-duration: 360ms; }
-::view-transition-old(radar-content) { animation: radar-content-leave 210ms ease both; mix-blend-mode: normal; }
-::view-transition-new(radar-content) { animation: radar-content-enter 320ms ease-out both; mix-blend-mode: normal; }
-
-@keyframes radar-content-leave {
-  to { opacity: 0; transform: translateY(-6px); }
-}
-@keyframes radar-content-enter {
-  from { opacity: .46; transform: translateY(5px); }
-}
-.radar-front .front-view[data-rail-enter],
-.radar-front .phase64-intro[data-rail-enter],
-.phase64-shell #content[data-rail-enter] { animation: radar-content-enter 320ms ease-out both; }

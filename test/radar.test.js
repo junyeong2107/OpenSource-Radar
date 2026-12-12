@@ -295,11 +295,14 @@ test("Phase 06 홈과 운영 화면, 캐시된 원본 자산, 연구 미리보�
   assert.equal(scenes.res.status,200);
   const intro = await call(db,"/phase64-intro.js");
   assert.equal(intro.res.status,200);
-  assert.doesNotMatch(home.data,/src="\/radar.js"/);
+  assert.match(home.data,/src="\/phase64-home.js"/);
+  assert.match(home.data,/class="layout front-app" hidden>/);
+  assert.match(home.data,/id="intro" class="phase64-intro" tabindex="-1">/);
   for (const path of ["/dashboard","/reports/qa-report","/operations","/search"]) {
     const shell = await call(db,path);
-    assert.match(shell.data,/src="\/radar.js"/);
-    assert.doesNotMatch(shell.data,/phase64-scenes\.css/);
+    assert.match(shell.data,/src="\/phase64-home.js"/);
+    assert.match(shell.data,/phase64-scenes\.css/);
+    assert.match(shell.data,/class="layout front-app">/);
   }
   const image = await worker.fetch(new Request("https://radar.test/shore.webp"),{DB:db});
   assert.equal(image.headers.get("content-type"),"image/webp");

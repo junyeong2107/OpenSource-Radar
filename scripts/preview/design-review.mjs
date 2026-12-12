@@ -37,7 +37,7 @@ async function capture(base, label){
           await graph.waitFor();
         }
         await page.evaluate(()=>document.fonts.ready);
-        search.push(await page.locator('.front-toolbar form').boundingBox());
+        search.push(await page.locator(':is(.front-toolbar, .topbar) .workspace-search').boundingBox());
         if(scene!=='workspace'){
           const heading=await page.locator('.lab-heading h2').boundingBox();
           const links=await page.locator('.lab-heading nav').boundingBox();
@@ -73,7 +73,7 @@ async function capture(base, label){
             if(label!=='before'){
               await page.locator('.workspace-rail [data-section=workspace]').click();
               await page.waitForFunction(()=>document.body.dataset.scene==='workspace');
-              const nextSearch=await page.locator('.front-toolbar form').boundingBox();
+              const nextSearch=await page.locator(':is(.front-toolbar, .topbar) .workspace-search').boundingBox();
               assert.ok(Math.abs(nextSearch.y-search[0].y)<=2,'mobile toolbar should stay in place after scrolling the graph and moving scenes');
             }
           }

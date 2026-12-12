@@ -1,36 +1,28 @@
-.radar-front {
+.phase64-shell {
   height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
 }
 
-.radar-front > .phase64-intro {
+.phase64-shell > .phase64-intro {
   height: 100%;
   min-height: 0;
   border-radius: 0;
 }
 
-.radar-front > .front-app {
-  height: 100%;
-  min-height: 0;
-  grid-template-rows: minmax(0, 1fr);
-  overflow: hidden;
-}
-
-.radar-front .front-content {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-height: 0;
-}
-
-.radar-front .front-view {
+.phase64-shell .front-view {
   width: 100%;
   min-height: 0;
+  max-width: 1760px;
+  padding: clamp(22px, 2.5vw, 39px) var(--workspace-gutter) 46px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   animation: none;
 }
+.phase64-shell :is(.front-view, #content) > :first-child { margin-block-start: 0; }
+.phase64-shell .front-view :is(h1, h2, h3, h4, p) { margin-block-start: 0; }
+.phase64-shell .front-view a:not(:hover) { text-decoration: none; }
 
 .scene-veil {
   position: fixed;
@@ -48,8 +40,8 @@
 [data-scene-transition="network"] .scene-veil {
   background: radial-gradient(ellipse at center, #222638, #101219 72%);
 }
-[data-scene-transition="archive"] .scene-veil {
-  background: radial-gradient(ellipse at 50% 38%, #282637, #101219 68%);
+html[data-workspace-palette="light"] [data-scene-transition="network"] .scene-veil {
+  background: radial-gradient(ellipse at center, #e6deed, #f0edf5 72%);
 }
 
 .scene-traces {
@@ -73,15 +65,14 @@
 
 [data-scene-entering="intro"] .phase64-scene { animation: scene-shore-reveal .35s ease-out both; }
 [data-scene-transition="shore"][data-scene-entering] .front-content { animation: scene-shore-reveal .35s ease-out both; }
-[data-scene-entering] :is(.lab-heading, .archive-heading) { animation: scene-panel .24s ease-out both; }
-[data-scene-entering] :is(.lab-surface, .archive-search) { animation: scene-panel .26s 70ms ease-out both; }
+[data-scene-entering] :is(.lab-heading, .archive-heading, #content:not([hidden]) > .page-head) { animation: scene-panel .24s ease-out both; }
+[data-scene-entering] :is(.lab-surface, .archive-search, #content:not([hidden]) > .stack) { animation: scene-panel .26s 70ms ease-out both; }
 [data-scene-entering="research"] :is(.lab-lane, .lab-node) { animation: scene-panel .24s 100ms ease-out both; }
 [data-scene-entering="research"] :is(.lab-study, .lab-lane:nth-child(2)) { animation-delay: 125ms; }
 [data-scene-entering="research"] :is(.lab-output .lab-node, .lab-lane:nth-child(3), .lab-wires) { animation: scene-panel .18s 165ms ease-out both; }
 [data-scene-entering="workspace"] .phase-file { animation: scene-file .23s 55ms ease-out both; }
 [data-scene-entering="workspace"] .phase-file:nth-child(even) { animation-delay: 85ms; }
 [data-scene-entering="workspace"] .archive-ideas { animation: scene-panel .21s 125ms ease-out both; }
-[data-scene-transition="archive"][data-scene-direction="reverse"][data-scene-entering] .lab-surface { animation: scene-file .26s 70ms ease-out both; }
 
 @keyframes scene-shore-reveal {
   from { clip-path: inset(0 0 11% 0); opacity: .42; }
@@ -101,17 +92,5 @@
 }
 
 @media (max-width: 700px) {
-  .radar-front {
-    overflow: clip;
-  }
-  .radar-front > .front-app {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    overflow: clip;
-  }
-
-}
-@media (prefers-reduced-motion: reduce) {
-  .radar-front[data-scene-entering] * { animation: none !important; }
+  .phase64-shell .front-view { padding: 20px 12px 34px; }
 }

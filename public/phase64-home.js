@@ -1,8 +1,8 @@
 import { mountIntro } from "/phase64-intro.js";
 import { mountWorkspace } from "/phase64-archive.js";
 import { setupScenes } from "/phase64-scenes.js";
+import { connectPageNavigation, loadPage, rememberContent, updatePageToolbar } from "/radar.js";
 
-const names = {discovery:"기술 탐색",research:"연결 연구",workspace:"연구 보관함"};
 const mounts = new Map();
 
 async function mountScene(name) {
@@ -10,9 +10,7 @@ async function mountScene(name) {
     mountIntro(document.getElementById("intro"));
     return;
   }
-  if (!Object.hasOwn(names,name)) return;
   const section = document.getElementById(name);
-  document.getElementById("front-current").textContent=names[name];
   if (mounts.has(name)) return mounts.get(name);
   const readiness = Promise.resolve().then(async () => {
     if(name==="workspace") return mountWorkspace(section);
@@ -27,4 +25,4 @@ async function mountScene(name) {
   return readiness;
 }
 
-setupScenes(mountScene);
+connectPageNavigation(setupScenes(mountScene, {loadPage, rememberContent, updatePageToolbar}));
