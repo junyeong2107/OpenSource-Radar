@@ -191,8 +191,6 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
   .front-view:not([hidden]) {animation:none;}
   .phase-file-sheet {transition:none;}
 }
-@view-transition { navigation: auto; }
-
 .radar-front .workspace-rail, .phase64-shell .workspace-rail { view-transition-name: radar-rail; }
 .front-toolbar, .phase64-shell .topbar { view-transition-name: radar-toolbar; }
 .radar-front .front-view:not([hidden]), .phase64-shell #content { view-transition-name: radar-content; }
@@ -219,6 +217,3 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
 .radar-front .front-view[data-rail-enter],
 .radar-front .phase64-intro[data-rail-enter],
 .phase64-shell #content[data-rail-enter] { animation: radar-content-enter 320ms ease-out both; }
-@media (prefers-reduced-motion: reduce) {
-  @view-transition { navigation: none; }
-}

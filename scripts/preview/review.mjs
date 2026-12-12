@@ -303,13 +303,9 @@ async function verifySidebarJourney() {
       const animation=getComputedStyle(document.documentElement,'::view-transition-new(radar-content)').animationName;
       window.__reviewTransitions.push({kind,path:location.pathname+location.hash,animation});
     },()=>{});
-    addEventListener('pagereveal',event=>record('document',event.viewTransition));
-    addEventListener('pageswap',event=>{
-      if(window.__reviewSkipNextDocumentTransition)event.viewTransition?.skipTransition();
-    });
     addEventListener('animationstart',event=>{
       if(event.animationName==='radar-content-enter'&&event.target.matches?.('[data-rail-enter]')){
-        window.__reviewTransitions.push({kind:'document',path:location.pathname+location.hash,animation:event.animationName,fallback:true});
+        window.__reviewTransitions.push({kind:'document',path:location.pathname+location.hash,animation:event.animationName});
       }
     },true);
     if(document.startViewTransition){
@@ -352,12 +348,15 @@ async function verifySidebarJourney() {
       }
       await rail.hover({position:{x:70,y:114}});
       await page.waitForTimeout(260);
-      const changed=page.waitForURL(base+path,{timeout:10000});
       await page.mouse.wheel(0,direction*130);
       if(mode==='scene'){
         await page.waitForFunction(()=>document.body.hasAttribute('data-scene-transition'));
       }
-      await changed;
+      try {
+        await page.waitForURL(base+path,{waitUntil:'commit',timeout:20000});
+      } catch(error) {
+        throw new Error(`Navigation from ${previous} to ${path} stopped at ${page.url()}.`,{cause:error});
+      }
       if(mode!=='scene'){
         try {
           await page.waitForFunction(({mode,path})=>window.__reviewTransitions.some(event=>event.kind===mode&&event.path===path&&event.animation==='radar-content-enter'),{mode,path},{timeout:10000});
@@ -367,16 +366,19 @@ async function verifySidebarJourney() {
         }
       }
       await spotlight(page,path);
+      await page.waitForFunction(()=>
+        !document.body.hasAttribute('data-scene-transition') &&
+        !document.querySelector('#content[aria-busy=true], [data-rail-enter]') &&
+        (!CSS.supports('selector(:active-view-transition)') || !document.documentElement.matches(':active-view-transition')));
       assert.equal(await page.locator('.scene-jump,.scene-rail-jump').count(),0);
       journey.push({from:previous,to:path,direction,animation:mode});
       previous=path;
     }
 
-    await page.evaluate(()=>{window.__reviewSkipNextDocumentTransition=true;});
     await rail.locator('a[href="/reports"]').click();
     await spotlight(page,'/reports');
     await page.waitForFunction(()=>window.__reviewTransitions.some(event=>
-      event.kind==='document'&&event.path==='/reports'&&event.animation==='radar-content-enter'&&event.fallback));
+      event.kind==='document'&&event.path==='/reports'&&event.animation==='radar-content-enter'));
     const report=page.locator('#content a[href^="/reports/"]').first();
     const path=await report.getAttribute('href');
     await report.click();

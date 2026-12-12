@@ -30,7 +30,11 @@ export function navigateAcrossPages(link) {
   }
   try { sessionStorage.setItem(pageEntryKey, JSON.stringify({target, expires: Date.now() + 15000})); } catch { /* Navigation remains available. */ }
   const fade = content.animate([{opacity:1},{opacity:.28}], {duration:150,easing:"ease-in",fill:"forwards"});
-  void fade.finished.catch(()=>{}).then(()=>location.assign(link.href));
+  const deadline = setTimeout(()=>location.assign(link.href), 220);
+  void fade.finished.then(()=>{
+    clearTimeout(deadline);
+    location.assign(link.href);
+  },()=>{});
   window.addEventListener("pageshow", event => {
     if (event.persisted) {
       fade.cancel();
@@ -92,7 +96,7 @@ export function setupWheelNavigation({rail, content, navigate, intro, enter, bus
     }
     last = now;
     event.preventDefault();
-    if (busy() || zone !== input) consumed = true;
+    if (leavingPage || busy() || zone !== input) consumed = true;
     if (consumed) return;
     distance += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
     if (Math.abs(distance) < 52) return;
