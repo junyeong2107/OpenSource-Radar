@@ -351,7 +351,12 @@ async function verifySidebarJourney() {
       }
       await changed;
       if(mode!=='scene'){
-        await page.waitForFunction(({mode,path})=>window.__reviewTransitions.some(event=>event.kind===mode&&event.path===path&&event.animation==='radar-content-enter'),{mode,path},{timeout:10000});
+        try {
+          await page.waitForFunction(({mode,path})=>window.__reviewTransitions.some(event=>event.kind===mode&&event.path===path&&event.animation==='radar-content-enter'),{mode,path},{timeout:10000});
+        } catch (error) {
+          const observed=await page.evaluate(()=>window.__reviewTransitions);
+          throw new Error(`Missing ${mode} animation for ${previous} → ${path}. Observed ${JSON.stringify(observed)}.`,{cause:error});
+        }
       }
       await spotlight(page,path);
       assert.equal(await page.locator('.scene-jump,.scene-rail-jump').count(),0);
