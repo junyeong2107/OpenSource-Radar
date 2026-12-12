@@ -216,6 +216,9 @@ html[data-radar-workspace] .phase64-shell .workspace-folder-grid { grid-template
 @keyframes radar-content-enter {
   from { opacity: 0; transform: translateY(8px); }
 }
+.radar-front .front-view[data-rail-enter],
+.radar-front .phase64-intro[data-rail-enter],
+.phase64-shell #content[data-rail-enter] { animation: radar-content-enter 320ms ease-out both; }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
 }

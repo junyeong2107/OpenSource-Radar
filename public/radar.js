@@ -1,5 +1,5 @@
 import {exportRecords} from "/export.js";
-import {setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+import {animatePageEntry, navigateAcrossPages, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
 
 const isOwner=document.documentElement.hasAttribute("data-radar-owner");
 import { renderFolder, reportType } from "/phase64-documents.js";
@@ -663,8 +663,11 @@ document.addEventListener("click",async e=>{
   }
   const a=e.target.closest("a[href]");
   if(!a||a.target||a.download||a.hasAttribute("download")||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!a.getAttribute("href").startsWith("/"))return;
-  if(a.pathname === "/")return;
   e.preventDefault();
+  if(a.pathname === "/"){
+    navigateAcrossPages(a);
+    return;
+  }
   if(dialog.open)dialog.close();
   go(a.pathname+a.search);
 });
@@ -684,7 +687,7 @@ setupWheelNavigation({
   rail, content:pageContent,
   busy: () => Boolean(pageTransition) || pageContent.hasAttribute("aria-busy"),
   navigate: link => {
-    if(link.pathname === "/") location.assign(link.href);
+    if(link.pathname === "/") navigateAcrossPages(link);
     else go(link.pathname+link.search);
   },
 });
@@ -718,4 +721,4 @@ $("#theme").addEventListener("click",()=>{
   const next=themes[(themes.indexOf(current)+1)%themes.length];
   useTheme(next);localStorage.setItem("radar-theme",next);
 });
-route();
+void route().then(()=>animatePageEntry(pageContent));

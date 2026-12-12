@@ -304,6 +304,14 @@ async function verifySidebarJourney() {
       window.__reviewTransitions.push({kind,path:location.pathname+location.hash,animation});
     },()=>{});
     addEventListener('pagereveal',event=>record('document',event.viewTransition));
+    addEventListener('pageswap',event=>{
+      if(window.__reviewSkipNextDocumentTransition)event.viewTransition?.skipTransition();
+    });
+    addEventListener('animationstart',event=>{
+      if(event.animationName==='radar-content-enter'&&event.target.matches?.('[data-rail-enter]')){
+        window.__reviewTransitions.push({kind:'document',path:location.pathname+location.hash,animation:event.animationName,fallback:true});
+      }
+    },true);
     if(document.startViewTransition){
       const start=document.startViewTransition.bind(document);
       document.startViewTransition=(...args)=>{
@@ -364,10 +372,11 @@ async function verifySidebarJourney() {
       previous=path;
     }
 
+    await page.evaluate(()=>{window.__reviewSkipNextDocumentTransition=true;});
     await rail.locator('a[href="/reports"]').click();
     await spotlight(page,'/reports');
     await page.waitForFunction(()=>window.__reviewTransitions.some(event=>
-      event.kind==='document'&&event.path==='/reports'&&event.animation==='radar-content-enter'));
+      event.kind==='document'&&event.path==='/reports'&&event.animation==='radar-content-enter'&&event.fallback));
     const report=page.locator('#content a[href^="/reports/"]').first();
     const path=await report.getAttribute('href');
     await report.click();

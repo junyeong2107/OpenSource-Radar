@@ -1,5 +1,6 @@
 const quietPeriod = 240;
 const carryKey = "radar-wheel-navigation";
+const pageEntryKey = "radar-content-entry";
 const editable = "input, textarea, select, [contenteditable], [role=slider], [role=spinbutton]";
 export const blocksNavigation = target => target.closest(editable) || document.querySelector("dialog[open], [role=dialog][aria-modal=true]");
 
@@ -14,6 +15,46 @@ export function setCurrentRail(rail, isCurrent) {
   const item = active.getBoundingClientRect();
   if (item.left < bounds.left) rail.scrollLeft += item.left - bounds.left;
   else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right;
+}
+
+let leavingPage = false;
+export function navigateAcrossPages(link) {
+  if (leavingPage) return;
+  leavingPage = true;
+  const target = link.pathname + link.search + link.hash;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const content = document.querySelector("#content, .front-view:not([hidden]), .phase64-intro:not([hidden])");
+  if (motion.matches || !content) {
+    location.assign(link.href);
+    return;
+  }
+  try { sessionStorage.setItem(pageEntryKey, JSON.stringify({target, expires: Date.now() + 15000})); } catch { /* Navigation remains available. */ }
+  const fade = content.animate([{opacity:1},{opacity:.28}], {duration:150,easing:"ease-in",fill:"forwards"});
+  void fade.finished.catch(()=>{}).then(()=>location.assign(link.href));
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      fade.cancel();
+      leavingPage = false;
+    }
+  }, {once:true});
+}
+
+export function animatePageEntry(content) {
+  let entry;
+  try {
+    const saved = sessionStorage.getItem(pageEntryKey);
+    sessionStorage.removeItem(pageEntryKey);
+    entry = saved && JSON.parse(saved);
+  } catch { return; }
+  if (!entry || Date.now() > entry.expires || entry.target !== location.pathname + location.search + location.hash ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  content.setAttribute("data-rail-enter","");
+  function clear(event) {
+    if (event.target !== content || event.animationName !== "radar-content-enter") return;
+    content.removeAttribute("data-rail-enter");
+    content.removeEventListener("animationend", clear);
+  }
+  content.addEventListener("animationend", clear);
 }
 
 export function setupWheelNavigation({rail, content, navigate, intro, enter, busy = () => false}) {

@@ -1,4 +1,4 @@
-import {blocksNavigation, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+import {animatePageEntry, blocksNavigation, navigateAcrossPages, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
 
 const order = ["intro", "discovery", "research", "workspace"];
 const pieces = "[data-intro-piece], [data-intro-berth]";
@@ -109,6 +109,13 @@ export function setupScenes(mount) {
   });
 
   document.addEventListener("click", event => {
+    const pageLink = event.target.closest('a[href^="/"]:not([target]):not([download])');
+    if (pageLink && pageLink.origin === location.origin && pageLink.pathname !== "/" &&
+        !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      navigateAcrossPages(pageLink);
+      return;
+    }
     const link = event.target.closest('a[href^="#"], .front-app a[href^="/#"], .front-app .rail-brand[href="/"]');
     if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const name = link.hash.slice(1) || "intro";
@@ -133,7 +140,7 @@ export function setupScenes(mount) {
     busy: () => Boolean(transition) || dragPointer !== null,
     navigate: link => {
       if (link.dataset.section) navigate(link.dataset.section, false);
-      else location.assign(link.href);
+      else navigateAcrossPages(link);
     },
   });
 
@@ -167,4 +174,5 @@ export function setupScenes(mount) {
   }, {passive:true});
 
   void show(readRoute());
+  animatePageEntry(sections.get(readRoute()));
 }
