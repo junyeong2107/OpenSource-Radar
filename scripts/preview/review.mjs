@@ -265,13 +265,13 @@ async function verifyScroll(page) {
   await hit.hover();
   await page.waitForTimeout(260);
   await page.mouse.wheel(0,-120);
-  await page.waitForFunction(()=>document.body.dataset.sceneTransition==='archive'&&document.body.dataset.sceneDirection==='reverse');
+  await page.waitForFunction(()=>document.body.dataset.sceneTransition==='network'&&document.body.dataset.sceneDirection==='reverse');
   await page.mouse.wheel(0,-120);
   await show(page,'research',scenes[2][1]);
   await page.waitForTimeout(260);
   await hit.hover();
   await page.mouse.wheel(0,120);
-  await page.waitForFunction(()=>document.body.dataset.sceneTransition==='archive'&&document.body.dataset.sceneDirection==='forward');
+  await page.waitForFunction(()=>document.body.dataset.sceneTransition==='network'&&document.body.dataset.sceneDirection==='forward');
   await show(page,'workspace',scenes[3][1]);
   await rail.evaluate(el=>el.style.maxHeight='145px');
   try {
