@@ -49,13 +49,13 @@ async function capture(base, label){
         }
         scenesResult[scene]=await page.evaluate(()=>{
           const content=document.querySelector('.front-content');
-          const dock=document.querySelector('.scene-jump');
           const brand=document.querySelector('.workspace-rail .rail-brand');
           const text=document.createRange();
           text.selectNodeContents(brand.querySelector('span')??brand);
           const lines=[...text.getClientRects()].filter(rect=>rect.width&&rect.height)
             .map(rect=>Math.round(rect.bottom));
-          return {contentBottom:content.getBoundingClientRect().bottom,dockTop:dock.getBoundingClientRect().top,brandTextLines:new Set(lines).size};
+          const oldControls=document.querySelectorAll('.scene-jump,.scene-rail-jump').length;
+          return {contentBottom:content.getBoundingClientRect().bottom,viewportHeight:innerHeight,oldControls,brandTextLines:new Set(lines).size};
         });
         await page.screenshot({path:join(output,`${label}-${name}-${scene}.png`)});
         if(scene==='research'&&name!=='tablet'){
@@ -71,7 +71,7 @@ async function capture(base, label){
             });
             await page.screenshot({path:join(output,`${label}-mobile-flow.png`)});
             if(label!=='before'){
-              await page.locator('.scene-jump [data-scene-select=workspace]').click();
+              await page.locator('.workspace-rail [data-section=workspace]').click();
               await page.waitForFunction(()=>document.body.dataset.scene==='workspace');
               const nextSearch=await page.locator('.front-toolbar form').boundingBox();
               assert.ok(Math.abs(nextSearch.y-search[0].y)<=2,'mobile toolbar should stay in place after scrolling the graph and moving scenes');
@@ -138,7 +138,8 @@ try {
         assert.ok(Math.abs(search[metric]-result.search[0][metric])<=2,`${profile} unified search ${metric}`);
     }
     for(const scene of Object.values(result.scenes)){
-      if(profile==='mobile')assert.ok(scene.contentBottom<=scene.dockTop+1,'mobile dock should reserve its space');
+      assert.equal(scene.oldControls,0,`${profile} should use only the existing sidebar`);
+      if(profile==='mobile')assert.ok(Math.abs(scene.contentBottom-scene.viewportHeight)<=2,'mobile workspace should occupy the viewport freed by the removed dock');
       else if(profile==='desktop')assert.equal(scene.brandTextLines,1,'desktop brand should stay on one line');
     }
     if(profile!=='tablet'){

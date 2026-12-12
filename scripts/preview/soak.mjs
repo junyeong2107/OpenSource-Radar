@@ -28,7 +28,7 @@ const type = page.locator('[data-research-type]');
 const controls = page.locator('.graph-tools');
 const readiness = name => page.waitForFunction(scene=>document.body.dataset.scene===scene && !document.body.hasAttribute('data-scene-transition'), name);
 const changeScene = async name => {
-  await page.locator(`.scene-jump [data-scene-select=${name}]`).click();
+  await page.locator(`.workspace-rail [data-section=${name}]`).click();
   await readiness(name);
 };
 const metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(({name,value})=>[name,value]));

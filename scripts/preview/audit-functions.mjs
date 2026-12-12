@@ -168,7 +168,7 @@ try {
     await page.getByText('조립 완료 · 배가 출항합니다.',{exact:true}).waitFor();
     await page.locator('.phase64-actions a').click();
     await page.locator('body[data-scene="discovery"]:not([data-scene-transition])').waitFor();
-    await page.locator('[data-scene-step="-1"]').click();
+    await page.locator('.workspace-rail .rail-brand').click();
     await page.locator('body[data-scene="intro"]:not([data-scene-transition])').waitFor();
     await start.click();
     assert.equal(await page.locator('.phase64-dots i.is-fitted').count(),0);
@@ -253,6 +253,28 @@ try {
     await page.getByRole('heading',{name:repoAt(0),exact:true}).waitFor();
     projectPath=new URL(page.url()).pathname;
     return '한글 검색, 검색 범위, TypeScript 필터, Star 정렬, 프로젝트 두 건 비교';
+  });
+
+  await audit('소유자 사이드바 검색·관심 목록 휠 이동',async()=>{
+    await navigate('/search','통합 검색');
+    const rail=page.locator('.workspace-rail');
+    assert.equal(await rail.locator('[data-workspace-page=watchlist]').isVisible(),true);
+    await rail.hover({position:{x:70,y:114}});
+    await page.waitForTimeout(260);
+    await page.mouse.wheel(0,130);
+    await page.waitForURL(origin+'/watchlist');
+    await page.getByRole('heading',{name:'관심 프로젝트',exact:true}).waitFor();
+    assert.equal(await rail.locator('[aria-current="page"]').getAttribute('href'),'/watchlist');
+    await page.waitForTimeout(600);
+    await page.mouse.wheel(0,130);
+    await page.waitForTimeout(300);
+    assert.equal(new URL(page.url()).pathname,'/watchlist','Owner utilities are adjacent sidebar controls, not research menu steps');
+    await page.waitForTimeout(260);
+    await page.mouse.wheel(0,-130);
+    await page.waitForURL(origin+'/search');
+    await page.getByRole('heading',{name:'통합 검색',exact:true}).waitFor();
+    assert.equal(await rail.locator('[aria-current="page"]').getAttribute('href'),'/search');
+    return '소유자에게 표시되는 관심 목록의 정·역방향 휠 이동과 마지막 메뉴 경계';
   });
 
   await audit('프로젝트 분석·평가·성장·변경 기록 및 관심 토글',async()=>{

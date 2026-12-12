@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
           timeout 200 node scripts/preview/review.mjs
-          RADAR_REVIEW_URL=http://127.0.0.1:8814 RADAR_REVIEW_BASELINE=https://e680b144-opensource-radar-design-review.junyeong2107-radar-review.workers.dev RADAR_REVIEW_DIR=dist/review-artifacts/design timeout 100 node scripts/preview/design-review.mjs
+          RADAR_REVIEW_URL=http://127.0.0.1:8814 RADAR_REVIEW_BASELINE=https://608cc385-opensource-radar-design-review.junyeong2107-radar-review.workers.dev RADAR_REVIEW_DIR=dist/review-artifacts/design timeout 100 node scripts/preview/design-review.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

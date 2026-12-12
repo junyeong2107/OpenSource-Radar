@@ -1,4 +1,5 @@
 import {exportRecords} from "/export.js";
+import {setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
 
 const isOwner=document.documentElement.hasAttribute("data-radar-owner");
 import { renderFolder, reportType } from "/phase64-documents.js";
@@ -288,22 +289,42 @@ function projectParams(path) {
   params.set("view",path.slice(1));
   return params;
 }
-async function route({refresh=false, scrollTop=0}={}) {
+const pageContent=$("#content");
+const rail=$(".workspace-rail");
+const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)");
+let pageTransition;
+function presentPage(update, animate) {
+  if (!animate || reduceMotion.matches) return update();
+  if (!document.startViewTransition) {
+    update();
+    pageContent.animate([{opacity:.4,transform:"translateY(8px)"},{opacity:1,transform:"none"}],
+      {duration:280,easing:"ease-out"});
+    return;
+  }
+  pageTransition?.skipTransition();
+  const transition=document.startViewTransition(update);
+  pageTransition=transition;
+  void transition.ready.catch(()=>{});
+  void transition.finished.catch(()=>{}).finally(()=>{
+    if(pageTransition===transition) pageTransition=undefined;
+  });
+  return transition.updateCallbackDone;
+}
+
+async function route({refresh=false, scrollTop=0, animate=false}={}) {
   const seq=++routeSeq;
   clearTimeout(growthTimer);
-  if(!refresh) activeDetail=undefined;
+  if(!refresh && !animate) activeDetail=undefined;
   nav();
   const path=location.pathname, match=path.match(/^\/(projects|reports)\/([^/]+)$/);
   const workspacePage=match?.[1]==="reports"?"reports":path.slice(1);
   const section=match?.[1]==="projects"||["/new","/trending","/underrated"].includes(path) ? "discovery" :
     path==="/technical"||Object.hasOwn(ideaViews,path) ? "research" : null;
-  for (const link of document.querySelectorAll(".workspace-rail a")) {
-    if (link.dataset.workspacePage===workspacePage || (section && link.dataset.section===section)) link.setAttribute("aria-current","page");
-    else link.removeAttribute("aria-current");
-  }
+  setCurrentRail(rail, link => link.dataset.workspacePage===workspacePage || Boolean(section && link.dataset.section===section));
   const params=query();
   $("#quick").value=path==="/search"?params.get("q")??"":"";
-  if(!refresh) $("#content").innerHTML=empty("자료를 불러오는 중입니다.");
+  if(!refresh && !animate) pageContent.innerHTML=empty("자료를 불러오는 중입니다.");
+  if(animate) pageContent.setAttribute("aria-busy","true");
   try {
     let next, detail, render;
     if(match) {
@@ -345,12 +366,15 @@ async function route({refresh=false, scrollTop=0}={}) {
     }
     if(seq!==routeSeq)return;
     next.names=new Map([...(Array.isArray(next.projects)?next.projects:[]),...(next.ideas?.projects??[]),...(next.relations?.projects??[])].map(p=>[p.id,p]));
-    data=next;
-    activeDetail=detail;
-    const content = $("#content");
-    const position = refresh ? content.scrollTop : scrollTop;
-    content.innerHTML=render();
-    content.scrollTop=position;
+    const position = refresh ? pageContent.scrollTop : scrollTop;
+    await presentPage(() => {
+      if(seq!==routeSeq)return;
+      data=next;
+      activeDetail=detail;
+      pageContent.innerHTML=render();
+      pageContent.scrollTop=position;
+    },animate);
+    if(seq!==routeSeq)return;
     document.title=($("#content h1")?.textContent??"")+" · OpenSource Radar";
     if(path==="/ideas" && params.get("create")==="idea") {
       params.delete("create");
@@ -365,16 +389,23 @@ async function route({refresh=false, scrollTop=0}={}) {
     }
   } catch(err) {
     if(seq!==routeSeq)return;
-    $("#content").innerHTML=header("자료를 불러올 수 없습니다.")+panel("요청 결과",`<p>${esc(err.message)}</p>`,btn("다시 시도","reload"));
+    await presentPage(() => {
+      if(seq!==routeSeq)return;
+      pageContent.innerHTML=header("자료를 불러올 수 없습니다.")+panel("요청 결과",`<p>${esc(err.message)}</p>`,btn("다시 시도","reload"));
+    },animate);
+  } finally {
+    if(seq===routeSeq) pageContent.removeAttribute("aria-busy");
   }
 }
+let routedPath=location.pathname;
 function go(url,{scroll=true}={}) {
-  const content = $("#content");
-  const scrollTop = scroll ? 0 : content.scrollTop;
+  const scrollTop = scroll ? 0 : pageContent.scrollTop;
   history.pushState(null,"",url);
+  const animate=routedPath!==location.pathname;
+  routedPath=location.pathname;
   $(".section-menu").open=false;
-  if(scroll) content.focus({preventScroll:true});
-  route({scrollTop});
+  if(scroll) pageContent.focus({preventScroll:true});
+  route({scrollTop,animate});
 }
 function alter(updates,{reset=true}={}) {
   const q=query();
@@ -644,7 +675,19 @@ document.addEventListener("change",e=>{
   if(input.checked)selected.add(input.dataset.compare);else selected.delete(input.dataset.compare);
   $("#compare-count").textContent="비교 "+selected.size+"개";
 });
-window.addEventListener("popstate",route);
+window.addEventListener("popstate",()=>{
+  const animate=routedPath!==location.pathname;
+  routedPath=location.pathname;
+  route({animate});
+});
+setupWheelNavigation({
+  rail, content:pageContent,
+  busy: () => Boolean(pageTransition) || pageContent.hasAttribute("aria-busy"),
+  navigate: link => {
+    if(link.pathname === "/") location.assign(link.href);
+    else go(link.pathname+link.search);
+  },
+});
 document.addEventListener("keydown",e=>{
   if(e.defaultPrevented||dialog.open)return;
   const menu=$(".section-menu");

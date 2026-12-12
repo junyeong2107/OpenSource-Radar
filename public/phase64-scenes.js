@@ -1,8 +1,7 @@
+import {blocksNavigation, setCurrentRail, setupWheelNavigation} from "/phase64-navigation.js";
+
 const order = ["intro", "discovery", "research", "workspace"];
-const editable = "input, textarea, select, [contenteditable], [role=slider], [role=spinbutton]";
 const pieces = "[data-intro-piece], [data-intro-berth]";
-const reserved = `${editable}, dialog, [role=dialog]`;
-const quietPeriod = 240;
 
 function readRoute() {
   const hash = location.hash.slice(1);
@@ -20,33 +19,15 @@ export function setupScenes(mount) {
   const header = document.querySelector(".front-top");
   const app = document.querySelector(".front-app");
   const veil = document.querySelector(".scene-veil");
-  const jump = document.querySelector(".scene-jump");
   const rail = app.querySelector(".workspace-rail");
   const sections = new Map(order.map(name => [name, document.getElementById(name)]));
   const intro = sections.get("intro");
-  const previous = jump.querySelector('[data-scene-step="-1"]');
-  const next = jump.querySelector('[data-scene-step="1"]');
-  const railJump = document.createElement("button");
-  railJump.type = "button";
-  railJump.className = "scene-rail-jump";
-  railJump.dataset.sceneShift = "";
-  railJump.textContent = "장면 이동";
-  railJump.addEventListener("click", () => jump.querySelector("[aria-current]").focus());
-  rail?.append(railJump);
   const scrollPositions = new Map();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let current;
   let transition;
   let dragPointer = null;
   let touch;
-  let wheelTime = -Infinity;
-  let wheelDistance = 0;
-  let wheelMode = "";
-  let wheelZone;
-
-  function blocksNavigation(target) {
-    return target.closest(reserved) || document.querySelector("dialog[open]");
-  }
 
   function render(name, focus) {
     const departing = current && sections.get(current);
@@ -61,17 +42,7 @@ export function setupScenes(mount) {
     const section = sections.get(name);
     if (scrollPositions.has(name)) section.scrollTop = scrollPositions.get(name);
     void mount(name);
-    for (const link of document.querySelectorAll("a[data-section], a[data-scene-select]")) {
-      if ((link.dataset.section ?? link.dataset.sceneSelect) === name) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
-    }
-    const index = order.indexOf(name);
-    const activeStep = document.activeElement;
-    previous.disabled = index === 0;
-    next.disabled = index === order.length - 1;
-    if ((activeStep === previous && previous.disabled) || (activeStep === next && next.disabled)) {
-      jump.querySelector("[aria-current]").focus();
-    }
+    setCurrentRail(rail, link => link.dataset.section === name);
     if (focus || focusIsLeaving) section.focus({preventScroll:true});
   }
 
@@ -79,6 +50,7 @@ export function setupScenes(mount) {
     if (!transition) return;
     transition.animation?.cancel();
     transition = null;
+    veil.style.removeProperty("inset");
     delete body.dataset.sceneTransition;
     delete body.dataset.sceneDirection;
     delete body.dataset.sceneEntering;
@@ -96,6 +68,10 @@ export function setupScenes(mount) {
     const forward = order.indexOf(name) > order.indexOf(current);
     body.dataset.sceneTransition = transitionFor(current, name);
     body.dataset.sceneDirection = forward ? "forward" : "reverse";
+    if (body.dataset.sceneTransition !== "shore") {
+      const {left, top, right, bottom} = sections.get(current).getBoundingClientRect();
+      veil.style.inset = `${top}px ${innerWidth-right}px ${innerHeight-bottom}px ${left}px`;
+    }
     active.animation = veil.animate([{opacity:0}, {opacity:1}], {duration:210, easing:"ease-in", fill:"both"});
     try {
       await active.animation.finished;
@@ -118,9 +94,8 @@ export function setupScenes(mount) {
     void show(name, focus);
   }
 
-  function step(direction, focus) {
-    const next = order[order.indexOf(current) + direction];
-    if (next && !transition && dragPointer === null) navigate(next, focus);
+  function enter(focus = false) {
+    if (!transition && dragPointer === null && current === "intro") navigate("discovery", focus);
   }
 
   function restoreRoute() { void show(readRoute()); }
@@ -139,11 +114,7 @@ export function setupScenes(mount) {
     const name = link.hash.slice(1) || "intro";
     if (!order.includes(name)) return;
     event.preventDefault();
-    navigate(name, !link.hasAttribute("data-scene-select"));
-  });
-  jump.addEventListener("click", event => {
-    const button = event.target.closest("[data-scene-step]");
-    if (button) step(Number(button.dataset.sceneStep), false);
+    navigate(name, true);
   });
 
   document.addEventListener("pointerdown", event => {
@@ -157,51 +128,22 @@ export function setupScenes(mount) {
   }
   window.addEventListener("blur", () => { dragPointer = null; });
 
-  function markContentWheel(event) {
-    if (!event.deltaY || event.ctrlKey || event.shiftKey) return;
-    wheelTime = performance.now();
-    wheelMode = "content";
-  }
-  app.addEventListener("wheel", event => {
-    if (!event.defaultPrevented) markContentWheel(event);
-  }, {passive:true});
-
-  function onSceneWheel(event) {
-    if (event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-    const scrollableRail = event.currentTarget === rail && !event.target.closest("[data-scene-shift]") &&
-      (rail.scrollHeight > rail.clientHeight + 1 || rail.scrollWidth > rail.clientWidth + 1);
-    if (blocksNavigation(event.target) || scrollableRail) {
-      markContentWheel(event);
-      return;
-    }
-    const now = performance.now();
-    if (now - wheelTime > quietPeriod) {
-      wheelDistance = 0;
-      wheelMode = "scene";
-      wheelZone = event.currentTarget;
-    }
-    wheelTime = now;
-    if (transition || dragPointer !== null || wheelZone !== event.currentTarget) wheelMode = "used";
-    event.preventDefault();
-    if (wheelMode !== "scene") return;
-    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
-    wheelDistance += event.deltaY * units;
-    if (Math.abs(wheelDistance) < 52) return;
-    wheelMode = "used";
-    step(Math.sign(wheelDistance), false);
-  }
-  for (const region of [intro, rail, jump]) region?.addEventListener("wheel", onSceneWheel, {passive:false});
+  setupWheelNavigation({
+    rail, content: app.querySelector(".front-content"), intro, enter,
+    busy: () => Boolean(transition) || dragPointer !== null,
+    navigate: link => {
+      if (link.dataset.section) navigate(link.dataset.section, false);
+      else location.assign(link.href);
+    },
+  });
 
   document.addEventListener("keydown", event => {
     const target = event.target;
-    const inJump = jump.contains(target) || target === railJump;
     const inIntro = current === "intro" && (target === body || intro.contains(target));
-    if ((!inJump && !inIntro) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || blocksNavigation(target)) return;
-    const direction = {PageDown:1, ArrowDown:1, PageUp:-1, ArrowUp:-1}[event.key] ||
-      (inJump && {ArrowRight:1, ArrowLeft:-1}[event.key]);
-    if (!direction) return;
+    if (!inIntro || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || blocksNavigation(target)) return;
+    if (event.key !== "PageDown" && event.key !== "ArrowDown") return;
     event.preventDefault();
-    if (!event.repeat) step(direction, !inJump);
+    if (!event.repeat) enter(true);
   });
 
   intro.addEventListener("touchstart", event => {
@@ -220,8 +162,8 @@ export function setupScenes(mount) {
     const finger = [...event.changedTouches].find(item => item.identifier === start.id);
     if (!finger) return;
     const dy = start.y - finger.clientY;
-    if (Math.abs(dy) < 64 || Math.abs(dy) <= Math.abs(start.x - finger.clientX) * 1.3) return;
-    step(Math.sign(dy), false);
+    if (dy < 64 || dy <= Math.abs(start.x - finger.clientX) * 1.3) return;
+    enter();
   }, {passive:true});
 
   void show(readRoute());
