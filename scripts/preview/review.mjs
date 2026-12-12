@@ -529,6 +529,9 @@ async function verifyTabletBrand(context) {
       await brand.waitFor();
       const ok=await brand.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
       assert.ok(ok,`Tablet brand clipped on ${target}`);
+      const toolbar=await page.locator('.topbar').boundingBox();
+      assert.equal(toolbar.height,76,`Tablet toolbar stays on one row on ${target}`);
+      assert.ok(toolbar.x>=0 && toolbar.x+toolbar.width<=768,`Tablet toolbar fits on ${target}`);
     }
     return true;
   } finally {await page.close();}

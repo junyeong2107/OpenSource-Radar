@@ -1,4 +1,5 @@
 html[data-radar-workspace] .phase64-shell {
+  --workspace-content-top: clamp(24px, 3vw, 39px);
   --bg: #151621;
   --panel: #222332;
   --page-highlight: #282839;
@@ -156,7 +157,7 @@ html[data-radar-workspace] .phase64-shell .topbar {
   margin: 0 auto;
   max-width: 1760px;
   min-height: calc(100dvh - var(--workspace-toolbar-height, 76px));
-  padding: clamp(22px, 2.5vw, 39px) var(--workspace-gutter, clamp(24px, 2.55vw, 43px)) 46px;
+  padding: var(--workspace-content-top) var(--workspace-gutter, clamp(24px, 2.55vw, 43px)) 46px;
 }
 
 html[data-radar-workspace] .phase64-shell .page-head h1 {
@@ -267,15 +268,6 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
 .idea-card footer { color: var(--accent); }
 .idea-card .actions button { min-height: 30px; padding: 3px 8px; font-size: .78rem; }
 
-@media (max-width: 1240px) {
-  html[data-radar-workspace] .phase64-shell .topbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px 8px;
-    padding-top: 14px;
-  }
-}
-
 @media (max-width: 700px) {
   html[data-radar-workspace] .phase64-shell .layout { grid-template-columns: minmax(0, 1fr); }
   html[data-radar-workspace] .phase64-shell .layout > .workspace-rail {
@@ -290,6 +282,8 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
   html[data-radar-workspace] .phase64-shell .layout > .workspace-rail .rail-brand,
   .phase64-shell .workspace-rail .rail-break { display: none; }
   html[data-radar-workspace] .phase64-shell .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-height: 63px;
     padding: 8px 12px;
     gap: 5px;
@@ -316,6 +310,7 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
   }
   .phase64-shell .workspace {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }

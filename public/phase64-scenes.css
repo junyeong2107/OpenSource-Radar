@@ -14,7 +14,7 @@
   width: 100%;
   min-height: 0;
   max-width: 1760px;
-  padding: clamp(22px, 2.5vw, 39px) var(--workspace-gutter) 46px;
+  padding: var(--workspace-content-top) var(--workspace-gutter) 46px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
