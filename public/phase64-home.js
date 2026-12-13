@@ -11,7 +11,7 @@ async function mountScene(name) {
     return;
   }
   const section = document.getElementById(name);
-  if (mounts.has(name)) return mounts.get(name);
+  if (mounts.has(name)) return name==="workspace" ? mountWorkspace(section) : mounts.get(name);
   const readiness = Promise.resolve().then(async () => {
     if(name==="workspace") return mountWorkspace(section);
     if(name==="discovery") return (await import("/phase64-lab.js")).mountDiscovery(section);

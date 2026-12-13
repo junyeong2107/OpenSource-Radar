@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../dist/server/index.js";
+import {archiveRepo,archiveTerm,archiveReportTerm,archiveIdeaTerm,archiveSize,seedArchive} from "../scripts/preview/archive-fixture.mjs";
 
 const schema = readFileSync(new URL("../drizzle/0000_radar.sql",import.meta.url),"utf8");
 function binding(path, initialize=true) {
@@ -48,6 +49,44 @@ async function call(DB,path,input,email=testOwner) {
   const res=await worker.fetch(req,{DB,RADAR_OWNER_EMAIL:testOwner});
   return {res,data:res.headers.get("content-type")?.includes("application/json")?await res.json():await res.text()};
 }
+test("전체 보관함은 오래된 본문과 관련 프로젝트를 검색하고 페이지별 건수를 반환한다",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  await seedArchive(async payload=>{
+    const saved=await call(db,"/api/write",payload);
+    assert.ok(saved.res.ok,JSON.stringify(saved.data));
+  },db);
+  async function read(kind, params) {
+    const result=await call(db,`/api/${kind}?${new URLSearchParams({view:"archive",...params})}`,undefined,null);
+    assert.ok(result.res.ok,JSON.stringify(result.data));
+    return result.data;
+  }
+  const picker=await read("projects",{q:"z-archive-older",limit:"12"});
+  assert.deepEqual(picker.items.map(project=>project.repo),[archiveRepo]);
+  const project=picker.items[0].id;
+  for (const [kind,pageKey] of [["reports","page"],["ideas","ideaPage"]]) {
+    const recovered=[];
+    for(let page=1;page<=4;page++) {
+      const result=await read(kind,{q:archiveTerm,limit:"12",[pageKey]:String(page)});
+      assert.equal(result.total,archiveSize);
+      assert.equal(result.hasNext,page<=2);
+      assert.equal(result.items.length,[12,12,5,0][page-1]);
+      recovered.push(...result.items.map(item=>item.id));
+    }
+    assert.deepEqual(recovered,Array.from({length:archiveSize},(_,index)=>
+      `archive-${kind.slice(0,-1)}-${String(index).padStart(2,"0")}`));
+    assert.equal((await read(kind,{q:archiveTerm,project,period:"7"})).total,0);
+  }
+  const reports=await read("reports",{q:`${archiveReportTerm} z-archive-older`,project,period:"30"});
+  assert.deepEqual(reports.items.map(item=>item.id),["archive-report-27"]);
+  assert.equal(Object.hasOwn(reports.items[0],"body"),false);
+  const ideas=await read("ideas",{q:`${archiveIdeaTerm} z-archive-older`,project,period:"30",status:"hold"});
+  assert.deepEqual(ideas.items.map(item=>item.id),["archive-idea-27"]);
+  const active=await read("ideas",{q:archiveTerm,project,period:"30",status:"candidate",active:"1"});
+  assert.equal(active.total,5);
+  assert.equal((await read("ideas",{project,active:"1",status:"hold"})).total,0);
+});
+
 test("성장률은 지표별 최신 시각과 비교 기간에 가까운 관측값만 사용", async t => {
   const db = binding(":memory:");
   t.after(() => db.close());
@@ -290,9 +329,13 @@ test("동일 길이로 변경된 기존 보고서를 모든 공개 조회에서 
     assert.deepEqual(list.data.items.map(r=>r.id),["qa-report"]);
     const linked=await call(db,"/api/projects/"+project.id,undefined,viewer);
     assert.deepEqual(linked.data.reports.map(r=>r.id),["qa-report"]);
-    for (const suffix of ["","&view=search","&view=workspace"]){
-      assert.equal((await call(db,"/api/reports?q="+privateText+suffix,undefined,viewer)).data.items.length,0);
+    for (const suffix of ["","&view=search","&view=workspace","&view=archive"]){
+      const found=(await call(db,"/api/reports?q="+privateText+suffix,undefined,viewer)).data;
+      assert.equal(found.items.length,0);
+      if (suffix.includes("archive")) assert.equal(found.total,0);
     }
+    const filtered=await call(db,"/api/reports?view=archive&project="+project.id,undefined,viewer);
+    assert.equal(filtered.data.total,1);
   }
   assert.equal((await call(db,"/api/backup",undefined,null)).res.status,403);
   const backup=await call(db,"/api/backup");

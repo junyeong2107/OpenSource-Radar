@@ -41,7 +41,11 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
 
   function rememberCurrent() {
     if (current === "page") rememberContent();
-    else if (current && current !== "intro") scroll.save(displayed.key, sections.get(current).scrollTop);
+    else if (current && current !== "intro") {
+      const position=sections.get(current).scrollTop;
+      scroll.save(displayed.key, position);
+      if (displayed.scrollKey) scroll.save(displayed.scrollKey, position);
+    }
   }
   window.addEventListener("pagehide", rememberCurrent);
 
@@ -60,11 +64,21 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
     updatePageToolbar(path);
     if (update) update();
     if (name !== "page") {
-      const restored = scroll.read(key);
+      let scrollKey=key;
+      if (name === "workspace") {
+        const entry=history.state?.archiveEntry;
+        if (entry) scrollKey=request.scrollKey=key+"#"+entry;
+        else {
+          const id=crypto.randomUUID();
+          history.replaceState({...history.state, archiveEntry:id}, "");
+          request.scrollKey=key+"#"+id;
+        }
+      }
+      const restored = scroll.read(scrollKey);
       section.scrollTop = restored;
-      const before = section.scrollTop;
       document.title = "OpenSource Radar";
       const ready = mount(name);
+      const before = section.scrollTop;
       if (before !== restored) {
         void Promise.resolve(ready).then(() => {
           if (displayed === request && section.scrollTop === before) section.scrollTop = restored;

@@ -365,7 +365,7 @@ try {
     await page.locator('[data-archive-tab="reports"]').click();
     const search=page.locator('.archive-search [name="q"]');
     await search.fill('스키마');
-    assert.equal(await page.locator('.phase-file:visible').count(),1);
+    await page.locator('[data-archive-status]').getByText('보고서 1건 중 1건 표시',{exact:false}).waitFor();
     await page.locator('.phase-file:visible').click();
     await page.getByRole('heading',{name:'상세 보고서',exact:true}).waitFor();
     const openList=page.getByRole('link',{name:'보고서 보관함',exact:true});

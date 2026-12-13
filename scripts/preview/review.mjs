@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {verifyUsability} from './usability-review.mjs';
+import {verifyArchive} from './archive-review.mjs';
 
 const base = new URL(process.env.RADAR_REVIEW_URL ?? 'http://127.0.0.1:8814').origin;
 const expected = process.env.RADAR_REVIEW_COMMIT ?? process.env.GITHUB_SHA;
@@ -702,7 +703,11 @@ ${soakText}
 try {
   await assertPublic();
   const usabilityPage=await browser.newPage({viewport:{width:1440,height:900}});
-  try { results.usability=await verifyUsability(usabilityPage,base,output); }
+  try {
+    results.usability=await verifyUsability(usabilityPage,base,output);
+    await verifyArchive(usabilityPage,base);
+    results.archiveSearch=true;
+  }
   finally { await usabilityPage.close(); }
   results.deferredIntro=await verifyDeferredIntro();
   results.sidebar=await verifySidebarJourney();

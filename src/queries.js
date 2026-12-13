@@ -26,6 +26,10 @@ function paging(params, key="page", defaultSize=25, maxSize=50) {
 function pageRows(rows, page, map=rowData) {
   return {items:rows.slice(0,page.size).map(map),page:page.page,size:page.size,hasNext:rows.length>page.size};
 }
+async function countedRows(db, page, list, count, map=rowData) {
+  const [rows,total]=await db.batch([list,count]);
+  return {...pageRows(rows.results,page,map),total:total.results[0].total};
+}
 function conditionSet() {
   const clauses=[], args=[];
   return {
@@ -122,7 +126,9 @@ function previewProject(row, full=false, fields=projectPreview) {
 async function projectsPage(db, params) {
   const page=paging(params), view=params.get("view"), ranking=view==="trending";
   const now=new Date().toISOString();
-  const f=projectConditions(params);
+  const f=projectConditions(params,{includeText:view!=="archive"});
+  const text=params.get("q")?.trim();
+  if (view==="archive" && text) f.add(searchIn("p.repo"),searchTerms(text));
   const byRepo=params.get("repo");
   if (byRepo) f.add("p.id=(SELECT project_id FROM project_aliases WHERE repo=?)",repo(byRepo));
   const ids=params.getAll("id");
@@ -168,10 +174,10 @@ async function projectsPage(db, params) {
 }
 function linkedSearch(filter, text, fields, linked, projectFilter, linkedFields) {
   const criteria=projectFilter.where().replace(/^WHERE /," AND ");
-  if (criteria) filter.add(`EXISTS (${linked}${criteria})`,...projectFilter.args);
+  if (criteria) filter.add(`EXISTS (SELECT 1 ${linked}${criteria})`,...projectFilter.args);
   if (text) {
     const terms=searchTerms(text);
-    filter.add(`(${searchIn(fields)} OR EXISTS (${linked}${criteria} AND ${searchIn(linkedFields)}))`,
+    filter.add(`(${searchIn(fields)} OR EXISTS (SELECT 1 ${linked}${criteria} AND ${searchIn(linkedFields)}))`,
       terms,...projectFilter.args,terms);
   }
 }
@@ -180,33 +186,64 @@ function reportsFilter(params) {
   localDateConditions(f,params,"report","r.published_at");
   if (params.get("type")) f.add(`${json("type","r") }=?`,params.get("type"));
   const text=params.get("q")?.trim();
-  const linked="SELECT 1 FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id";
+  const linked="FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id";
   const combined=params.get("view")==="search";
   const projects=combined ? projectConditions(params,{includeText:false,includeReportDates:false}) : conditionSet();
   const fields=["title","summary","body"].map(key=>`coalesce(${json(key,"r")},'')`);
   if (!projects.where()) fields.push("coalesce((SELECT group_concat(value,' ') FROM json_each(r.data,'$.projects')),'')");
+  if (params.get("view")==="archive") fields.push(`coalesce((SELECT group_concat(p.repo,' ') ${linked}), '')`);
   linkedSearch(f,text,fields.join("||' '||"),linked,projects,combined ? projectWords : "p.repo");
   return f;
 }
+function workspacePeriod(f, params, column) {
+  const raw=params.get("period");
+  if (!raw) return;
+  const days=Number(raw);
+  if (!["7","30","90"].includes(raw)) fail("보관함 기간이 올바르지 않습니다.");
+  f.add(`${column} >= ?`,new Date(Date.now()-days*dayMs).toISOString());
+}
 async function reportsPageData(db, params) {
   const page=paging(params), f=reportsFilter(params);
-  const workspace=params.get("view")==="workspace";
-  const projectLinks=workspace ? `,(SELECT json_group_array(json_object('id',p.id,'repo',p.repo))
+  const archive=params.get("view")==="archive";
+  const includeLinks=archive || params.get("view")==="workspace";
+  const projectLinks=includeLinks ? `,(SELECT json_group_array(json_object('id',p.id,'repo',p.repo))
     FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id) AS links` : "";
+  if (archive) {
+    workspacePeriod(f,params,"r.published_at");
+    const project=params.get("project");
+    if (project) f.add("EXISTS (SELECT 1 FROM report_projects l WHERE l.report_id=r.id AND l.project_id=?)",id(project,"프로젝트"));
+  }
   const reportArgs=await publicReportArgs(db);
-  const rows=await all(db,`${publicReportsCte} SELECT ${reportPreview}${projectLinks} FROM public_reports r ${f.where()}
-    ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`,...reportArgs,...f.args,page.size+1,page.offset);
-  return pageRows(rows,page,workspace ? row=>({...rowData(row),linkedProjects:JSON.parse(row.links)}) : rowData);
+  const base=`FROM public_reports r ${f.where()}`;
+  const args=[...reportArgs,...f.args];
+  const list=`${publicReportsCte} SELECT ${reportPreview}${projectLinks} ${base}
+    ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`;
+  const map=includeLinks ? row=>({...rowData(row),linkedProjects:JSON.parse(row.links)}) : rowData;
+  if (archive) return countedRows(db,page,db.prepare(list).bind(...args,page.size+1,page.offset),
+    db.prepare(`${publicReportsCte} SELECT count(*) AS total ${base}`).bind(...args),map);
+  return pageRows(await all(db,list,...args,page.size+1,page.offset),page,map);
 }
 async function ideasPageData(db, params) {
   const page=paging(params,"ideaPage"), f=conditionSet();
+  const archive=params.get("view")==="archive";
   for (const key of ["type","status"]) if (params.get(key)) f.add(`${json(key,"i") }=?`,params.get(key));
+  if (archive) {
+    workspacePeriod(f,params,"i.updated_at");
+    const project=params.get("project");
+    if (project) f.add("EXISTS (SELECT 1 FROM json_each(i.data,'$.projectIds') WHERE value=?)",id(project,"프로젝트"));
+    if (params.get("active")==="1") f.add(`${json("status","i")} IN ('review','candidate','building')`);
+  }
   const text=params.get("q")?.trim();
-  const fields=`coalesce(${json("title","i")},'')||' '||coalesce(${json("body","i")},'')`;
-  const linked="SELECT 1 FROM projects p WHERE p.id IN (SELECT value FROM json_each(i.data,'$.projectIds'))";
+  const linked="FROM projects p WHERE p.id IN (SELECT value FROM json_each(i.data,'$.projectIds'))";
+  let fields=`coalesce(${json("title","i")},'')||' '||coalesce(${json("body","i")},'')`;
+  if (archive) fields+=`||' '||coalesce((SELECT group_concat(p.repo,' ') ${linked}), '')`;
   linkedSearch(f,text,fields,linked,projectConditions(params,{includeText:false}),"p.repo");
-  const rows=await all(db,`SELECT i.data FROM ideas i ${f.where()} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`,...f.args,page.size+1,page.offset);
-  const result=pageRows(rows,page);
+  const base=`FROM ideas i ${f.where()}`;
+  const list=`SELECT i.data ${base} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`;
+  const args=[...f.args,page.size+1,page.offset];
+  const result=archive ? await countedRows(db,page,db.prepare(list).bind(...args),
+    db.prepare(`SELECT count(*) AS total ${base}`).bind(...f.args))
+    : pageRows(await all(db,list,...args),page);
   return {...result,projects:await projectNames(db,result.items.flatMap(i=>i.projectIds))};
 }
 async function projectNames(db, ids, research=false) {
