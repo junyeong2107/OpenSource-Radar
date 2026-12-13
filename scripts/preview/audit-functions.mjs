@@ -187,6 +187,7 @@ try {
     await page.locator('[data-lab-view="priority"]').click();
     await page.locator('[data-lab-all]').click();
     await page.getByRole('heading',{name:'통합 검색',exact:true}).waitFor();
+    await page.getByText('조건 선택',{exact:true}).click();
     const priority=page.locator('[data-form="filters"]');
     await priority.locator('[name="language"]').fill('TypeScript');
     await priority.getByRole('button',{name:'필터 적용'}).click();
@@ -194,9 +195,9 @@ try {
     await page.locator('main tbody tr').first().waitFor();
     assert.equal(new URL(page.url()).searchParams.get('priority'),'1','추가 필터가 추천·유망 분류를 유지해야 한다.');
     assert.equal(await page.locator('main tbody tr').count(),1);
-    await click('clear-filters');
+    await page.getByRole('button',{name:'언어 · TypeScript 해제'}).click();
     await page.getByRole('heading',{name:'프로젝트 2개',exact:true}).waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('priority'),'1','필터 초기화는 추천·유망 분류를 유지해야 한다.');
+    assert.equal(new URL(page.url()).searchParams.get('priority'),'1','언어를 해제해도 추천·유망 분류를 유지해야 한다.');
     await navigate('/#discovery','오픈소스 탐색');
     await page.locator('[data-lab-view="latest"]').click();
     await page.locator('.lab-search [name="q"]').fill('schema-notebook');

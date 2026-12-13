@@ -117,15 +117,31 @@ function dashboard() {
 const field=(name,label,value="",type="text",extra="")=>`<label class="field">${esc(label)}<input type="${type}" name="${name}" value="${esc(value)}" ${extra}></label>`;
 const textarea=(name,label,value="",wide=true,extra="")=>`<label class="field ${wide?"wide":""}">${esc(label)}<textarea name="${name}" ${extra}>${esc(value)}</textarea></label>`;
 const select=(name,label,options,value="",extra="")=>`<label class="field">${esc(label)}<select name="${name}" ${extra}>${Object.entries(options).map(([k,v])=>`<option value="${esc(k)}" ${k===String(value)?"selected":""}>${esc(v)}</option>`).join("")}</select></label>`;
-function filters(q) {
-  const text = (k,l) => field(k,l,q.get(k)??"");
-  const num = (k,l) => field(k,l,q.get(k)??"","number",'min="0" step="any"');
-  const d = (k,l) => field(k,l,q.get(k)??"","date");
-  const ranges=[["공개","public"],["발견","found"],["보고서 작성","report"]];
-  return `<form data-form="filters"><div class="filters">${text("q","프로젝트·보고서 검색어")}${text("category","기술 분야")}${text("feature","핵심 기능")}${text("language","언어")}${text("license","라이선스")}
-  ${num("minStars","최소 Star")}${num("maxStars","최대 Star")}${num("minForks","최소 Fork")}${num("maxForks","최대 Fork")}${num("score","최소 평가 점수")}
-  ${num("applicationScore","최소 응용 가능성")}${num("monetizationScore","최소 수익화 가능성")}${text("difficulty","개발 난이도")}${text("verification","검증 수준")}
-  ${isOwner ? select("watch","관심 프로젝트",{"":"전체",yes:"관심",no:"일반"},q.get("watch")) : ""}${ranges.map(([l,k])=>d(k+"From",l+" 시작일")+d(k+"To",l+" 종료일")).join("")}</div><div class="actions"><button class="primary">필터 적용</button>${btn("초기화","clear-filters")}</div></form>`;
+const watchChoices={"":"전체",yes:"관심",no:"일반"};
+const searchFields=[
+  ["q","프로젝트·보고서 검색어"],["category","기술 분야"],["feature","핵심 기능"],["language","언어"],["license","라이선스"],
+  ["minStars","최소 Star","number"],["maxStars","최대 Star","number"],["minForks","최소 Fork","number"],["maxForks","최대 Fork","number"],
+  ["score","최소 평가 점수","number"],["applicationScore","최소 응용 가능성","number"],["monetizationScore","최소 수익화 가능성","number"],
+  ["difficulty","개발 난이도"],["verification","검증 수준"],
+  ...(isOwner?[["watch","관심 프로젝트","select"]]:[]),
+  ...[["공개","public"],["발견","found"],["보고서 작성","report"]].flatMap(([label,key])=>
+    [[key+"From",label+" 시작일","date"],[key+"To",label+" 종료일","date"]]),
+];
+function filters(q,integrated) {
+  const inputs=searchFields.map(([key,label,type])=>type==="select"
+    ? select(key,label,watchChoices,q.get(key)??"")
+    : field(key,label,q.get(key)??"",type,type==="number"?'min="0" step="any"':"")).join("");
+  return `<form data-form="filters"><div class="filters">${inputs}</div><div class="actions"><button class="primary">필터 적용</button>${integrated?"":btn("초기화","clear-filters")}</div></form>`;
+}
+function searchConditions(q) {
+  const conditions=searchFields.flatMap(([key,label])=>{
+    const value=q.get(key)?.trim();
+    return value ? [[key,`${key==="q"?"검색어":label} · ${key==="watch"?watchChoices[value]??value:value}`]] : [];
+  });
+  if(q.get("priority")==="1")conditions.push(["priority","최우선 검토"]);
+  if(!conditions.length)return "";
+  const chips=conditions.map(([key,label])=>`<button type="button" data-action="remove-search-condition" data-key="${key}" aria-label="${esc(label)} 해제">${esc(label)} <span aria-hidden="true">×</span></button>`).join("");
+  return `<div class="search-conditions" role="group" aria-label="적용된 검색 조건">${chips}${btn("전체 초기화","reset-search-conditions")}</div>`;
 }
 function pagination(result,key="page") {
   if (!result || (result.page===1&&!result.hasNext)) return "";
@@ -150,6 +166,7 @@ function table(items,ranking=false) {
 }
 function projectList(path) {
   const q=query();
+  const integrated=path==="/search";
   const title=pages.flatMap(([,items])=>items).find(r=>r[0]===path)?.[1]??"통합 검색";
   const ranking=path==="/trending";
   const window=Number(q.get("days")??(ranking?1:7));
@@ -160,7 +177,7 @@ function projectList(path) {
   const relations=data.relations?panel("프로젝트 연결",listRows(data.relations.items,r=>`<div><strong>${esc(r.title)}</strong><p>${linkRepo(project(r.from))} · ${linkRepo(project(r.to))}</p><p class="prose">${esc(r.body)}</p></div>`)+pagination(data.relations,"relationPage")):"";
   const searchReports=data.reports?panel("일치하는 보고서",listRows(data.reports.items,r=>linkReport(r)+time(r.publishedAt))+pagination(data.reports,"reportPage")):"";
   return header(title,desc,btn("비교 "+selected.size+"개","compare",'id="compare-count"')+btn("내보내기","export-project-list"))+
-    `<div class="stack">${panel("검색 및 필터",`<details ${[...q.keys()].some(k=>!["days","sort","dir"].includes(k))?"open":""}><summary>조건 선택</summary>${filters(q)}</details>`)}
+    `<div class="stack">${panel("검색 및 필터",`${integrated?searchConditions(q):""}<details ${!integrated&&[...q.keys()].some(k=>!["days","sort","dir"].includes(k))?"open":""}><summary>조건 선택</summary>${filters(q,integrated)}</details>`)}
     ${panel("프로젝트 "+decimal(data.list.total)+"개",table(data.list.items,ranking)+pagination(data.list),periods)}${relations}${ideas}${searchReports}</div>`;
 }
 function ideaList(items) {
@@ -197,14 +214,15 @@ function ideasPage() {
   const view=q.get("layout")==="list"?"list":"board";
   const search=`<form class="idea-search" data-form="idea-filter">
     ${field("q","아이디어 검색",q.get("q")??"","search")}
-    ${select("type","연구 분류",{"":"전체",...ideaLabels},q.get("type")??"")}
+    ${select("type","연구 유형",{"":"전체 유형",...ideaLabels},q.get("type")??"")}
     <div class="actions"><button class="primary">검색</button>${btn("초기화","idea-clear")}</div>
   </form>`;
-  const status=buttons([["","전체"],...Object.entries(statusLabels)],state,"idea-status");
+  const status=buttons([["","전체 상태"],...Object.entries(statusLabels)],state,"idea-status");
+  const applied=`유형 · ${ideaLabels[q.get("type")]??"전체 유형"} / 상태 · ${statusLabels[state]??"전체 상태"}`;
   const toggle=buttons([["board","칸반 보드"],["list","목록"]],view,"idea-layout");
   const body=view==="board"?ideaBoard(data.ideas.items,state):ideaList(data.ideas.items);
   return header("개발 아이디어 보관함","아이디어별 검토 상태와 관련 프로젝트를 관리합니다.",btn("아이디어 등록","new-idea"))+
-    panel("아이디어",search+`<div class="idea-status">${status}</div>`+body+pagination(data.ideas,"ideaPage"),toggle);
+    panel("아이디어",search+`<div class="idea-status" role="group" aria-label="검토 상태 필터">${status}</div><p class="idea-applied muted">${esc(applied)}</p>`+body+pagination(data.ideas,"ideaPage"),toggle);
 }
 function reportsPage() {
   const q=query(), type=q.get("type")??"";
@@ -248,6 +266,10 @@ function projectView(detail) {
   const p=detail.project;
   const related=detail.relations;
   const details=Object.entries(basic).filter(([k])=>k!=="repo"&&k!=="summary").map(([k,label])=>[label,displayValue(k,p[k])]);
+  const scoreIndex=details.findIndex(([label])=>label===basic.score);
+  const classification=[p.priority&&"최우선 검토",p.underrated&&"저평가 지정"].filter(Boolean).join(" · ");
+  details.splice(scoreIndex+1,0,["탐색 분류",esc(classification||"별도 지정 없음")],
+    ["평가 근거",p.scoreReason? `<span class="prose">${esc(p.scoreReason)}</span>` : p.evaluation?"아래 항목별 평가에서 확인할 수 있습니다.":"등록된 평가 근거가 없습니다."]);
   const observations=detail.growth;
   const history=detail.history.map((r,i)=>{
     const previous=detail.history[i+1]?.data??detail.previousRevision??{};
@@ -259,7 +281,7 @@ function projectView(detail) {
     `<div class="stack"><div class="two pair">${panel("프로젝트 정보",keyValue(details))}
     ${panel("Star · Fork 변화",chart([observations.map(v=>v.stars),observations.map(v=>v.forks)],observations.map(v=>short.format(new Date(v.at))),["Star","Fork"])+
     (observations.length?`<details><summary>측정 기록 ${observations.length}개</summary><div class="table-scroll"><table><thead><tr><th>측정 시각</th><th>Star</th><th>Fork</th></tr></thead><tbody>${observations.slice().reverse().map(o=>`<tr><td>${time(o.at)}</td><td>${decimal(o.stars)}</td><td>${decimal(o.forks)}</td></tr>`).join("")}</tbody></table></div></details>`:"")+pagination(detail.pages.growth,"growthPage"))}</div>
-    <div class="two pair">${panel("기술 심층 분석",`<div class="prose">${textFields(p,technical)||empty()}</div>`)}
+    <div class="two pair">${panel("기술 심층 분석",`<div class="prose">${textFields({...p,scoreReason:undefined},technical)||empty()}</div>`)}
     ${panel("응용·결합·수익화 연구",`<div class="prose">${textFields(p,research)||empty()}</div>`)}</div>
     <div class="two pair">${panel("관련 프로젝트",listRows(related,r=>`<div>${linkRepo(project(r.from===p.id?r.to:r.from))}<p>${esc(r.title)}</p><p class="prose">${esc(r.body)}</p></div>`)+pagination(detail.pages.options,"optionsPage")+
     detail.relationHistory.map(r=>`<details><summary>${dateText(r.at)} · ${esc(r.data.title)}</summary><p class="prose">${esc(r.data.body)}</p></details>`).join("")+pagination(detail.pages.relationHistory,"relationHistoryPage"),btn("결합 등록","new-relation"))}
@@ -564,10 +586,40 @@ async function compare() {
   popup("프로젝트 비교",`<div class="table-scroll"><table><thead><tr><th>항목</th>${entries.map(p=>`<th>${linkRepo(p)}</th>`).join("")}</tr></thead><tbody>
     ${Object.entries({...basic,...technical,...research}).filter(([k])=>k!=="repo"&&entries.some(p=>p[k]!=null&&p[k]!=="")).map(([k,label])=>`<tr><th scope="row">${esc(label)}</th>${entries.map(p=>`<td class="prose">${displayValue(k,p[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
 }
-const exportButtons=()=>`<div class="actions">${btn("PDF","do-export",'data-value="pdf"')}${btn("CSV","do-export",'data-value="csv"')}${btn("Excel","do-export",'data-value="xlsx"')}</div><p class="muted">PDF는 인쇄 화면에서 PDF로 저장할 수 있습니다.</p><p data-error role="alert" class="warning"></p>`;
-let exportMode;
+const exportButtons=(disabled=false)=>`<div class="actions">${[["pdf","PDF"],["csv","CSV"],["xlsx","Excel"]].map(([value,label])=>
+  btn(label,"do-export",`data-value="${value}"${disabled?" disabled":""}`)).join("")}</div><p class="muted">PDF는 인쇄 화면에서 PDF로 저장할 수 있습니다.</p><p data-error role="alert" class="warning"></p>`;
+let exportMode, reportExportIds;
 function openExport(mode,title) {
-  exportMode=mode; popup(title,exportButtons());
+  exportMode=mode;
+  reportExportIds=undefined;
+  popup(title,exportButtons());
+}
+async function openReportsExport() {
+  const shown=new URL(displayedRoute,location.origin);
+  const params=new URLSearchParams([...shown.searchParams].filter(([key])=>["reportFrom","reportTo","q","type"].includes(key)));
+  const from=params.get("reportFrom"), to=params.get("reportTo");
+  const range=from&&to?`${from} ~ ${to}`:from?`${from}부터`:to?`${to}까지`:"전체 기간";
+  exportMode="reports";
+  reportExportIds=undefined;
+  popup("기간별 보고서 내보내기",keyValue([
+    ["작성 기간 (한국 시각)",esc(range)],
+    ["보고서 유형",esc(reportLabels[params.get("type")]??"전체 유형")],
+    ["검색어",esc(params.get("q")?.trim()||"없음")],
+    ["내보낼 자료",'<output data-report-export-count>건수 확인 중</output>'],
+  ])+exportButtons(true));
+  const count=dialog.querySelector("[data-report-export-count]");
+  try {
+    const previews=await allPages("/api/reports",params);
+    if(!dialog.open||!count.isConnected)return;
+    reportExportIds=[...new Set(previews.map(r=>r.id))];
+    count.textContent=reportExportIds.length?`${fmt.format(reportExportIds.length)}건`:"0건 · 내보낼 자료 없음";
+    for(const button of dialog.querySelectorAll('[data-action="do-export"]'))button.disabled=!reportExportIds.length;
+  } catch(err) {
+    if(dialog.open&&count.isConnected) {
+      count.textContent="건수를 확인하지 못했습니다.";
+      dialog.querySelector("[data-error]").textContent=err.message;
+    }
+  }
 }
 function printDocument(title,sections) {
   document.querySelector(".print-only")?.remove();
@@ -601,7 +653,7 @@ async function exportProjectDetail(p) {
   }
   return {growth,reports};
 }
-async function executeExport(type) {
+async function executeExport(type,trigger) {
   let sections=[], title, sheet;
   const namedColumns={...basic,...technical,...research};
   const plain=(k,v)=>k.endsWith("At")&&v?dateText(v):v;
@@ -622,9 +674,9 @@ async function executeExport(type) {
     if(single) {
       items.push(await api(urlFor("api/reports",activeDetail.id)));
     } else {
-      const previews=await allPages("/api/reports",query());
-      for(let i=0;i<previews.length;i+=6) {
-        items.push(...await Promise.all(previews.slice(i,i+6).map(r=>api("/api/reports/"+encodeURIComponent(r.id)))));
+      const ids=reportExportIds??[];
+      for(let i=0;i<ids.length;i+=6) {
+        items.push(...await Promise.all(ids.slice(i,i+6).map(id=>api(urlFor("api/reports",id)))));
       }
     }
     title=single?items[0].title:"기간별 종합 보고서";
@@ -634,6 +686,7 @@ async function executeExport(type) {
     sheet=[columns,...records];
     sections=items.map((r,i)=>({title:r.title,fields:columns.map((k,j)=>[k,records[i][j]])}));
   }
+  if(!dialog.open||!trigger.isConnected)return;
   if(sheet.length===1)throw new Error("내보낼 자료가 없습니다.");
   if(type==="pdf"){dialog.close();printDocument(title,sections);}
   else exportRecords(title,sheet,type);
@@ -653,7 +706,10 @@ const actions={
     const retained=new URLSearchParams();
     if(query().get("priority")==="1")retained.set("priority","1");
     go(location.pathname+toQuery(retained),{scroll:false});
-  }, days:b=>alter({days:b.dataset.value}),
+  },
+  "remove-search-condition":b=>alter({[b.dataset.key]:""}),
+  "reset-search-conditions":()=>go("/search",{scroll:false}),
+  days:b=>alter({days:b.dataset.value}),
   "chart-days":b=>{days=Number(b.dataset.value);route();},
   "idea-status":b=>alter({status:b.dataset.value}), "report-type":b=>alter({type:b.dataset.value}),
   "idea-layout":b=>alter({layout:b.dataset.value==="list"?"list":""},{reset:false}),
@@ -664,8 +720,15 @@ const actions={
   "export-project":()=>openExport("project","개별 프로젝트 보고서"),
   "export-project-list":()=>openExport("project-list","프로젝트 목록 내보내기"),
   "export-report":()=>openExport("report","개별 보고서 내보내기"),
-  "export-reports":()=>openExport("reports","검색 기간의 종합 보고서"),
-  "do-export":async b=>{b.disabled=true;try{await executeExport(b.dataset.value);}catch(err){dialog.querySelector("[data-error]").textContent=err.message;}finally{b.disabled=false;}},
+  "export-reports":openReportsExport,
+  "do-export":async b=>{
+    const error=dialog.querySelector("[data-error]");
+    const buttons=[...dialog.querySelectorAll('[data-action="do-export"]:enabled')];
+    for(const button of buttons)button.disabled=true;
+    error.textContent="";
+    try{await executeExport(b.dataset.value,b);}catch(err){error.textContent=err.message;}
+    finally{for(const button of buttons)button.disabled=false;}
+  },
   reload:()=>{data=undefined;route();},
 };
 document.addEventListener("click",async e=>{

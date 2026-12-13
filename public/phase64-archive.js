@@ -41,15 +41,15 @@ export async function mountWorkspace(root) {
     </svg>
   </header>
   <div class="archive-tabs" role="group" aria-label="연구 자료 분류">${Object.entries(tabs).map(([key,[label,symbol]])=>`<button type="button" data-archive-tab="${key}" aria-pressed="${key === "all"}">${icon(symbol)}${label}</button>`).join("")}</div>
+  <p class="archive-status" role="status" data-archive-status></p>
   <section class="archive-section" data-archive-group="reports"><div class="archive-label"><h3>${icon("paper")}최근 연구 보고서</h3><a href="/reports">보고서 전체 보기 <span aria-hidden="true">→</span></a></div><div class="document-grid" id="recent-documents" aria-busy="true"></div></section>
   <section class="archive-section" data-archive-group="ideas"><div class="archive-label"><h3>${icon("layers")}연구 결과 요약</h3><a href="/ideas">아이디어 전체 보기 <span aria-hidden="true">→</span></a></div><div class="archive-ideas" id="recent-ideas" aria-busy="true"></div></section>
   <form class="archive-search" role="search" aria-label="최근 연구 자료 검색 및 필터">
     <label class="archive-query">${icon("search")}<input type="search" name="q" placeholder="보고서 및 아이디어 검색" aria-label="보고서 및 아이디어 검색"></label>
-    <label class="archive-filter">${icon("filter")}<select name="status" aria-label="연구 상태"><option value="">상태 · 전체</option>${Object.entries(states).map(([key,label])=>`<option value="${key}">${label}</option>`).join("")}</select></label>
+    <label class="archive-filter">${icon("filter")}<select name="status" aria-label="아이디어 상태"></select></label>
     <label class="archive-filter">${icon("period")}<select name="period" aria-label="연구 기간"><option value="">기간 · 전체</option><option value="7">최근 7일</option><option value="30">최근 30일</option><option value="90">최근 90일</option></select></label>
     <label class="archive-filter">${icon("layers")}<select name="project" aria-label="관련 프로젝트"><option value="">프로젝트 · 전체</option></select></label>
-  </form>
-  <p class="archive-sr" role="status" data-archive-status></p>`;
+  </form>`;
 
   const search = root.querySelector(".archive-search");
   const reportGrid = root.querySelector("#recent-documents");
@@ -63,7 +63,8 @@ export async function mountWorkspace(root) {
   const saved = history.state?.archiveSearch;
   let tab = Object.hasOwn(tabs, saved?.tab) ? saved.tab : "all";
   let selectedProject = saved?.project ?? "";
-  for (const key of ["q", "status", "period"]) search.elements[key].value = saved?.[key] ?? "";
+  let selectedStatus = Object.hasOwn(states,saved?.status) ? saved.status : "";
+  for (const key of ["q", "period"]) search.elements[key].value = saved?.[key] ?? "";
 
   function rememberSearch() {
     const {q, status, period} = search.elements;
@@ -73,6 +74,16 @@ export async function mountWorkspace(root) {
 
   function render() {
     const {q, status, period, project} = search.elements;
+    if (status.dataset.tab !== tab) {
+      const active = tab === "active";
+      if (active && !activeStates.has(selectedStatus)) selectedStatus = "";
+      const options = Object.entries(states).filter(([key]) => !active || activeStates.has(key));
+      status.replaceChildren(new Option(active ? "진행 상태 전체" : "아이디어 상태 전체", ""),
+        ...options.map(([key,label]) => new Option(label,key)));
+      status.value = selectedStatus;
+      status.disabled = tab === "reports";
+      status.dataset.tab = tab;
+    }
     const terms = q.value.trim().toLocaleLowerCase("ko").split(/\s+/u);
     const projectId = project.value;
     const cutoff = period.value ? Date.now() - Number(period.value) * 86_400_000 : -Infinity;
@@ -87,18 +98,33 @@ export async function mountWorkspace(root) {
       matches([item.title, item.body, ...item.projectIds.map(id => projects.get(id))].join(" "), item.updatedAt ?? item.createdAt, item.projectIds));
     reportGroup.hidden = !["all", "reports"].includes(tab);
     ideaGroup.hidden = tab === "reports";
-    status.disabled = tab === "reports";
     for (const button of root.querySelectorAll("[data-archive-tab]")) {
       button.setAttribute("aria-pressed", String(button.dataset.archiveTab === tab));
     }
+    const limit = tab === "all" ? 3 : 12;
     function fill(kind, grid, items, format) {
       if (grid.getAttribute("aria-busy") === "true") grid.innerHTML = '<p class="archive-state">자료를 불러오는 중입니다.</p>';
       else if (failed.has(kind)) grid.innerHTML = `<p class="archive-state">자료를 불러오지 못했습니다. <button type="button" data-archive-retry="${kind}">다시 시도</button></p>`;
-      else grid.innerHTML = items.slice(0, tab === "all" ? 3 : 12).map(format).join("") || '<p class="archive-state">조건에 맞는 최근 자료가 없습니다.</p>';
+      else grid.innerHTML = items.slice(0, limit).map(format).join("") || '<p class="archive-state">조건에 맞는 최근 자료가 없습니다.</p>';
     }
     fill("reports", reportGrid, reports, report => renderFolder(report));
     fill("ideas", ideaGrid, ideas, idea => renderIdea(idea, projects));
-    statusLine.textContent = [!reportGroup.hidden && `보고서 ${reports.length}개`, !ideaGroup.hidden && `아이디어 ${ideas.length}개`].filter(Boolean).join(", ");
+    const formatCount = (kind, label, grid, items) => {
+      if (grid.getAttribute("aria-busy") === "true") return `${label} 불러오는 중`;
+      if (failed.has(kind)) return `${label} 조회 실패`;
+      return `${label} ${items.length}건${items.length > limit ? ` 중 ${limit}건 표시` : ""}`;
+    };
+    const counts = [
+      !reportGroup.hidden && formatCount("reports", "보고서", reportGrid, reports),
+      !ideaGroup.hidden && formatCount("ideas", "아이디어", ideaGrid, ideas),
+    ].filter(Boolean);
+    const criteria = [
+      q.value.trim() && `검색어 ‘${q.value.trim()}’`,
+      !status.disabled && (status.value ? `아이디어 상태 ${states[status.value]}` : tab === "active" && "검토 중·개발 후보·개발 중"),
+      period.value && period.selectedOptions[0].textContent,
+      projectId && project.selectedOptions[0].textContent,
+    ].filter(Boolean);
+    statusLine.textContent = [`최근 자료 · ${counts.join(", ")}`, ...criteria].join(" · ");
   }
 
   async function refresh(kind, grid, path) {
@@ -130,12 +156,13 @@ export async function mountWorkspace(root) {
       return;
     }
     tab = button.dataset.archiveTab;
-    rememberSearch();
     render();
+    rememberSearch();
   });
   search.addEventListener("submit", event => event.preventDefault());
   search.addEventListener("input", event => {
     if (event.target === search.elements.project) selectedProject = event.target.value;
+    if (event.target === search.elements.status) selectedStatus = event.target.value;
     rememberSearch();
     render();
   });

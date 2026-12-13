@@ -21,9 +21,11 @@ function header(title, id, links) {
 const discoveryViews = {
   latest:{label:"최근 업데이트", params:{sort:"updatedAt"}, href:"/search"},
   new:{label:"신규", params:{view:"new"}, href:"/new"},
-  priority:{label:"추천·유망", params:{priority:"1", sort:"score"}, href:"/search?priority=1&sort=score"},
+  priority:{label:"추천·유망", params:{priority:"1", sort:"score"}, href:"/search?priority=1&sort=score",
+    description:"최우선 검토로 지정된 프로젝트를 평가 점수가 높은 순으로 표시합니다."},
   trending:{label:"급상승", params:{view:"trending"}, href:"/trending"},
-  underrated:{label:"저평가", params:{view:"underrated"}, href:"/underrated"},
+  underrated:{label:"저평가", params:{view:"underrated"}, href:"/underrated",
+    description:"저평가로 지정된 프로젝트를 최근 갱신순으로 표시합니다. Star 수나 점수로 자동 분류하지 않습니다."},
   watchlist:{label:"관심 프로젝트", params:{view:"watchlist"}, href:"/watchlist"},
 };
 
@@ -39,7 +41,8 @@ function projectRow(project, view) {
     ${view === "priority" && project.scoreReason ? `<p class="lab-score-reason">${escape(project.scoreReason)}</p>` : ""}
     </td><td class="lab-topics">${topic || "—"}</td>
     <td class="lab-metric">${metric(project.stars)}${delta != null ? `<small class="lab-delta">${signed.format(delta)}</small>` : ""}</td>
-    <td class="lab-metric">${metric(project.forks)}</td><td class="lab-metric">${metric(project.score)}</td>
+    <td class="lab-metric">${metric(project.forks)}</td><td class="lab-metric">${metric(project.score)}
+    ${discoveryViews[view].description ? `<a class="lab-evaluation-link" href="${repository(project.id)}" aria-label="${escape(project.repo)} 평가 근거">평가 근거</a>` : ""}</td>
     <td class="lab-date">${recordedAt && !Number.isNaN(Date.parse(recordedAt)) ? `<time datetime="${escape(recordedAt)}">${date.format(new Date(recordedAt))}</time>` : "—"}</td></tr>`;
 }
 
@@ -59,7 +62,7 @@ export function mountDiscovery(root) {
           <span class="lab-search-icon" aria-hidden="true"></span><input name="q" type="search" aria-label="프로젝트 검색어" placeholder="저장소 또는 기술 검색" autocomplete="off"><button type="submit">검색</button>
         </form>
       </div>
-      <div class="lab-status-line"><p class="lab-status" role="status"></p></div>
+      <div class="lab-status-line"><p class="lab-status" role="status"></p><p class="lab-classification-guide" hidden></p></div>
       <div class="lab-results" tabindex="0" role="region" aria-label="프로젝트 목록"></div>
       <footer class="lab-footer" hidden><button type="button" data-lab-page="prev">이전</button><span data-lab-page-count></span><button type="button" data-lab-page="next">다음</button></footer>
     </div>`;
@@ -67,6 +70,7 @@ export function mountDiscovery(root) {
   const form = root.querySelector("form");
   const result = root.querySelector(".lab-results");
   const status = root.querySelector(".lab-status");
+  const guide = root.querySelector(".lab-classification-guide");
   const footer = root.querySelector(".lab-footer");
   const previous = footer.querySelector('[data-lab-page="prev"]');
   const next = footer.querySelector('[data-lab-page="next"]');
@@ -87,6 +91,8 @@ export function mountDiscovery(root) {
     const current = new AbortController();
     request = current;
     const selected = discoveryViews[view];
+    guide.textContent = selected.description ?? "";
+    guide.hidden = !selected.description;
     const params = new URLSearchParams({...selected.params, limit:String(size), page:String(page)});
     const link = new URL(selected.href, location.origin);
     if (query) {

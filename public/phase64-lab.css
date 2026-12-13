@@ -85,6 +85,9 @@
 .lab-status-line { display: flex; min-height: 34px; padding-inline: 16px; align-items: center; border-block: 1px solid var(--lab-line); color: var(--lab-muted); }
 .lab-status { margin: 0; font-size: .74rem; }
 .lab-status:empty { min-height: 1em; }
+.lab-discovery .lab-status-line { flex-wrap: wrap; gap: 3px 14px; padding-block: 5px; }
+.lab-classification-guide { margin: 0; font-size: .76rem; }
+.lab-evaluation-link { display: block; color: var(--lab-accent); font-size: .72rem; white-space: nowrap; }
 .lab-results { overflow: auto; border-radius: 0 0 12px 12px; }
 .lab-results:focus-visible, .lab-research-content:focus-visible { outline-offset: -2px; }
 .lab-table { width: 100%; border-collapse: collapse; text-align: left; font-size: .82rem; }

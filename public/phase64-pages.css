@@ -205,6 +205,14 @@ html[data-workspace-palette="light"] .phase64-shell .phase-file-meta { color: #f
   background: var(--page-table);
 }
 .phase64-shell .idea-status { margin: 14px 0; }
+.idea-applied { margin: 0 0 10px; font-size: .8rem; overflow-wrap: anywhere; }
+.search-conditions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.search-conditions button { max-width: 100%; min-height: 34px; font-size: .8rem; text-align: start; overflow-wrap: anywhere; }
+.search-conditions [data-action="remove-search-condition"] { background: var(--page-highlight); }
+.search-conditions [data-action="reset-search-conditions"] { border-color: transparent; background: transparent; color: var(--accent); }
+.search-conditions button span { margin-inline-start: 4px; }
+dialog [data-report-export-count] { font-weight: 650; }
+dialog:has([data-report-export-count]) .key-value { margin-bottom: 12px; }
 .idea-board {
   display: grid;
   grid-auto-flow: column;
