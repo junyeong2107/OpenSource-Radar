@@ -169,34 +169,76 @@ async function verifyGraphs(page, profile) {
   }
   await type.selectOption('relationships');
   await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+  assert.match(await page.locator('#research-type-help').innerText(),/공통 기술과 차이/);
+  assert.equal(await page.locator('[data-graph-node][aria-pressed="true"],[data-graph-edge][aria-pressed="true"]').count(),0);
+  await page.getByText('노드나 연결선을 선택하면 상세 분석을 볼 수 있습니다.').waitFor();
   const node=page.locator('[data-graph-node]').first();
-  await node.press('Enter');
+  if (profile==='mobile') await node.tap();
+  else await node.press('Enter');
+  assert.equal(await node.getAttribute('aria-pressed'),'true');
   await page.locator('.research-inspector-body').getByText('선택한 노드',{exact:true}).waitFor();
   const edge=page.locator('[data-graph-edge]').first();
   await edge.press('Enter');
   await page.locator('.research-inspector-body').getByText('선택한 연결',{exact:true}).waitFor();
+  await page.locator('.research-inspector summary').click();
+  await page.getByRole('button',{name:'상세 보기',exact:true}).click();
+  assert.equal(await page.locator('.research-inspector').evaluate(element=>element.open),true);
+  assert.equal(await page.locator('.research-inspector summary').evaluate(element=>element===document.activeElement),true);
+  await page.getByRole('button',{name:'선택 해제',exact:true}).click();
+  assert.equal(await edge.getAttribute('aria-pressed'),'false');
+  await page.getByText('연구 개요',{exact:true}).waitFor();
+  const initialZoom=await page.locator('.graph-zoom').innerText();
   await page.locator('[data-graph-command=zoom-in]').click();
-  await page.locator('[data-graph-command=pan]').click();
+  assert.ok(parseInt(await page.locator('.graph-zoom').innerText(),10)>parseInt(initialZoom,10));
+  const pan=page.getByRole('button',{name:'이동 모드',exact:true});
+  assert.match(await pan.innerText(),/끔/);
+  await pan.click();
+  assert.equal(await pan.getAttribute('aria-pressed'),'true');
+  assert.match(await pan.innerText(),/켬/);
+  await page.getByText(/빈 공간을 드래그해 옮기세요/).waitFor();
+  const viewport=page.locator('.lab-canvas[data-lab-drawn]');
+  await viewport.evaluate((element,block)=>element.scrollIntoView({block}),profile==='desktop'?'center':'start');
+  const {x,y}=await viewport.boundingBox();
+  const world=viewport.locator('.graph-world');
+  const before=await world.evaluate(el=>el.style.transform);
   if (profile==='desktop') {
-    const viewport=page.locator('.lab-canvas[data-lab-drawn]');
-    await viewport.scrollIntoViewIfNeeded();
-    const {x,y}=await viewport.boundingBox();
-    const world=viewport.locator('.graph-world');
-    const before=await world.evaluate(el=>el.style.transform);
-    await page.mouse.move(x+9,y+16);
+    await page.mouse.move(x+9,y+85);
     await page.mouse.down();
-    await page.mouse.move(x+43,y+48,{steps:8});
+    await page.mouse.move(x+34,y+118,{steps:8});
     await page.mouse.up();
     await page.waitForFunction(initial=>document.querySelector('.graph-world').style.transform!==initial,before,{timeout:5000});
     const beforeZoom=await world.evaluate(el=>el.style.transform);
     await page.keyboard.down('Control');
     try {
+      await page.mouse.move(x+9,y+85);
       await page.mouse.wheel(0,-120);
       await page.waitForFunction(initial=>document.querySelector('.graph-world').style.transform!==initial,beforeZoom,{timeout:5000});
     } finally { await page.keyboard.up('Control'); }
     assert.equal(await page.locator('body').getAttribute('data-scene'),'research');
+  } else {
+    const touch=await page.context().newCDPSession(page);
+    const start=await viewport.evaluate(element=>{
+      const bounds=element.getBoundingClientRect();
+      const x=bounds.left+9;
+      for(let y=Math.max(24,bounds.top+8);y<Math.min(innerHeight-70,bounds.bottom-45);y+=12) {
+        const hit=document.elementFromPoint(x,y);
+        if (hit && element.contains(hit) && !hit.closest('[data-graph-node],[data-graph-edge]')) return {x,y};
+      }
+    });
+    assert.ok(start,'Mobile has visible graph background for panning');
+    try {
+      await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]});
+      await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start.x+28,y:start.y+42}]});
+      await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await page.waitForFunction(initial=>document.querySelector('.graph-world').style.transform!==initial,before,{timeout:5000});
+    } finally { await touch.detach(); }
   }
-  for(const command of ['fit','reset']) await page.locator(`[data-graph-command="${command}"]`).click();
+  await pan.click();
+  assert.equal(await pan.getAttribute('aria-pressed'),'false');
+  await page.getByRole('button',{name:'전체 보기',exact:true}).click();
+  assert.equal(await page.locator('.graph-zoom').innerText(),initialZoom);
+  await page.getByRole('button',{name:'100% 중앙 정렬',exact:true}).click();
+  assert.equal(await page.locator('.graph-zoom').innerText(),'100%');
   const search=page.locator('.research-filters input[name=query]');
   await search.fill('존재할수없는검수질의');
   await page.getByText('조건에 맞는 기술 관계가 없습니다.').waitFor();

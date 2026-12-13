@@ -8,6 +8,12 @@ const recordStates = {recorded:'저장 기록', proposed:'가설·제안', unkno
 const options = values => Object.entries(values).map(([key,label]) => `<option value="${escape(key)}">${escape(label)}</option>`).join('');
 const localLink = (id) => `/projects/${encodeURIComponent(id)}`;
 const sliceSize = 36;
+const graphDescriptions = {
+  flow:'연구 대상에서 핵심 기술 분석, 검증 근거, 후속 연구까지의 순서를 살펴봅니다.',
+  relationships:'두 프로젝트의 공통 기술과 차이, 기록된 관계를 비교합니다.',
+  combination:'두 기술을 어떻게 연결할 수 있는지, 결합 제안과 제약을 살펴봅니다.',
+  application:'기술을 어디에 활용할 수 있는지, 검증 근거와 후속 아이디어를 살펴봅니다.',
+};
 const recentDetailsMs = 30_000;
 const nodeAppearance = ['id','title','kind','column','row','status'];
 const edgeAppearance = ['id','from','to','label','kind','status','directed'];
@@ -95,6 +101,11 @@ export function mountResearch(root) {
     if (!inspector) return;
     const node=item?.node, edge=item?.edge;
     const primary=node??edge;
+    const selection=panel.querySelector('[data-research-selection]');
+    const label=node?.title??edge?.label??'연결';
+    selection.textContent=primary ? `${node?'노드':'연결선'} 선택 · ${label}` : '노드나 연결선을 선택하면 상세 분석을 볼 수 있습니다.';
+    panel.querySelector('[data-research-show-detail]').hidden=!primary;
+    panel.querySelector('[data-research-clear-selection]').hidden=!primary;
     const linked=(node?currentGraph?.edges.filter(wire=>wire.from===node.id||wire.to===node.id):edge?[edge]:[])??[];
     const adjacent=linked.map(wire=>{
       const from=currentGraph.nodes.find(point=>point.id===wire.from)?.title;
@@ -104,7 +115,7 @@ export function mountResearch(root) {
     const reports=(supplemental?.reports??[]).map(record=>link({href:`/reports/${encodeURIComponent(record.id)}`,title:record.title})).join('');
     const ideas=(supplemental?.ideas??[]).map(record=>link({href:`/ideas?q=${encodeURIComponent(record.title)}`,title:record.title})).join('');
     const sources=[...(node?.href?[{href:node.href,title:'상세 보기'}]:[]),...(node?.sourceLinks??edge?.sourceLinks??[])].map(link).join('');
-    inspector.querySelector('.research-inspector-body').innerHTML=`<p class="research-inspector-kind">${edge?'선택한 연결':node?'선택한 노드':'선택한 연구'}</p>
+    inspector.querySelector('.research-inspector-body').innerHTML=`<p class="research-inspector-kind">${edge?'선택한 연결':node?'선택한 노드':'연구 개요'}</p>
       <h3>${escape(node?.title??edge?.label??relation?.title)}</h3>
       ${recordStates[primary?.status]?`<p>${recordStates[primary.status]}</p>`:''}
       <p class="research-evidence-text">${escape(primary?.detail??relation?.body??'저장된 근거가 없습니다.')}</p>
@@ -139,8 +150,11 @@ export function mountResearch(root) {
         currentGraph.left===left && currentGraph.right===right && currentGraph.supplemental===supplemental) return;
 
     if (!panel.querySelector('[data-research-graph]')) {
-      panel.innerHTML=`<div class="research-diagram-tools"><label>분석 유형<select data-research-type>${options(GRAPH_TYPES)}</select></label><small data-research-summary></small></div>
-        <div class="research-analysis"><div data-research-graph></div><details class="research-inspector"${detailsOpen?' open':''}><summary>상세 분석</summary><div class="research-inspector-body" aria-live="polite"></div></details></div>`;
+      panel.innerHTML=`<div class="research-diagram-tools"><label>분석 유형<select data-research-type aria-describedby="research-type-help">${options(GRAPH_TYPES)}</select></label><p id="research-type-help"></p><small data-research-summary></small></div>
+        <div class="research-analysis"><div class="research-map">
+          <div class="research-map-selection"><p role="status" data-research-selection></p><button class="front-button" type="button" data-research-show-detail hidden>상세 보기</button><button class="front-button" type="button" data-research-clear-selection hidden>선택 해제</button></div>
+          <div data-research-graph></div>
+        </div><details class="research-inspector"${detailsOpen?' open':''}><summary>상세 분석</summary><div class="research-inspector-body"></div></details></div>`;
       panel.querySelector('[data-research-type]').value=graphType;
       panel.querySelector('.research-inspector').addEventListener('toggle',event=>{ detailsOpen=event.target.open; });
     }
@@ -158,6 +172,7 @@ export function mountResearch(root) {
     selectedItem=resolveSelection(selectedItem);
     const summary=panel.querySelector('[data-research-summary]');
     if (summary.textContent!==(model.summary??'')) summary.textContent=model.summary??'';
+    panel.querySelector('#research-type-help').textContent=graphDescriptions[graphType];
     if (preserveGraph) {
       renderInspector();
       return;
@@ -168,6 +183,7 @@ export function mountResearch(root) {
     const viewState=sameDiagram?graph?.snapshot():undefined;
     graph?.dispose();
     graph=renderGraph(graphRoot,model,selectDiagramItem,selectedItem,viewState);
+    if (!selectedItem) renderInspector();
     if (focusKey) {
       [...graphRoot.querySelectorAll('[data-graph-node],[data-graph-edge],[data-graph-command],[data-graph-viewport]')].find(element=>
         element.dataset[focusKey]===focusValue
@@ -304,7 +320,15 @@ export function mountResearch(root) {
     const button=event.target.closest('button');
     if (!button) return;
     if (button.dataset.labMode) activate(button.dataset.labMode);
-    else if (button.hasAttribute('data-research-retry')||button.hasAttribute('data-research-partial-retry')) void refresh();
+    else if (button.hasAttribute('data-research-show-detail')) {
+      const inspector=panel.querySelector('.research-inspector');
+      inspector.open=true;
+      inspector.querySelector('summary').focus({preventScroll:true});
+      inspector.scrollIntoView({block:'nearest'});
+    } else if (button.hasAttribute('data-research-clear-selection')) {
+      graph?.clearSelection();
+      panel.querySelector('[data-graph-viewport]')?.focus({preventScroll:true});
+    } else if (button.hasAttribute('data-research-retry')||button.hasAttribute('data-research-partial-retry')) void refresh();
     else if (button.hasAttribute('data-research-more')) { limit+=sliceSize; render(); }
     else if (button.dataset.researchOpen) { preferred=button.dataset.researchOpen; activate('flow',false,true); target.focus(); }
   });

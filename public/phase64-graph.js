@@ -9,8 +9,9 @@ const edgeTypes = {
 };
 const states = {recorded:"기록됨", proposed:"가설", unknown:"미기록"};
 const controls = [
-  ["zoom-out", "−", "축소"], ["zoom-in", "+", "확대"], ["fit", "⊡", "전체 맞춤"],
-  ["reset", "↺", "배율 및 위치 초기화"], ["pan", "⤧", "이동 모드"],
+  ["fit", "⊡", "전체 보기", "모든 노드가 화면에 들어오도록 맞춥니다."],
+  ["reset", "↺", "100% 중앙 정렬", "원래 크기(100%)로 돌아가 그래프를 가운데에 놓습니다."],
+  ["pan", "⤧", "이동 모드", "이동 모드를 켜면 빈 공간을 드래그해 그래프를 옮길 수 있습니다."],
 ];
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const distance = (x,y) => Math.hypot(x,y);
@@ -226,9 +227,14 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const visibleKinds = [...new Set(edges.map(edge => edgeTypes[edge.kind] ?? edgeTypes.relation))];
   root.innerHTML = `<section class="research-graph" aria-label="연구 다이어그램">
     <div class="graph-tools" role="group" aria-label="다이어그램 화면 조작">
-      ${controls.map(([key,symbol,label])=>`<button type="button" data-graph-command="${key}" aria-label="${label}" title="${label}" ${key==="pan"?'aria-pressed="false"':""}><span aria-hidden="true">${symbol}</span><span class="graph-command-label">${label}</span></button>`).join("")}
-      <output class="graph-zoom" aria-label="배율">100%</output>
+      <div class="graph-zoom-tools" role="group" aria-label="배율 조절">
+        <button type="button" data-graph-command="zoom-out" aria-label="축소" title="축소">−</button>
+        <output class="graph-zoom" aria-label="현재 배율">100%</output>
+        <button type="button" data-graph-command="zoom-in" aria-label="확대" title="확대">+</button>
+      </div>
+      ${controls.map(([key,symbol,label,help])=>`<button type="button" data-graph-command="${key}" title="${help}" ${key==="pan"?'aria-pressed="false"':''}><span aria-hidden="true">${symbol}</span><span>${label}</span>${key==="pan"?'<span data-graph-pan-state aria-hidden="true"></span>':""}</button>`).join("")}
     </div>
+    <p class="graph-help" id="${marker}-hint" aria-live="polite"></p>
     <div class="lab-canvas graph-viewport" data-graph-viewport data-graph-gesture ${viewState ? 'data-graph-refresh' : ''} tabindex="0" role="region" aria-label="다이어그램. 확대와 화면 이동은 도구를 사용하세요." aria-describedby="${marker}-hint">
       <div class="graph-world">
         ${(model.chapters??[]).map((title,column)=>`<div class="graph-chapter" data-graph-chapter="${column}"><h4>${escape(title)}</h4></div>`).join("")}
@@ -240,7 +246,6 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       </div>
     </div>
     <div class="graph-footer">
-      <p id="${marker}-hint">Ctrl + 휠로 확대 · 이동 모드에서 드래그하거나 방향키 사용</p>
       <ul class="graph-legend" aria-label="연결 범례">
         ${visibleKinds.map(([label,kind])=>`<li><i data-edge-kind="${kind}" aria-hidden="true"></i>${label}</li>`).join("")}
         ${edges.some(hasDirection)?'<li><span aria-hidden="true">→</span> 기록된 방향</li>':""}
@@ -254,6 +259,10 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const world = panel.querySelector(".graph-world");
   const svg = panel.querySelector(".graph-wires");
   const output = panel.querySelector(".graph-zoom");
+  const hint = panel.querySelector(".graph-help");
+  const panState = panel.querySelector("[data-graph-pan-state]");
+  const zoomOut = panel.querySelector('[data-graph-command="zoom-out"]');
+  const zoomIn = panel.querySelector('[data-graph-command="zoom-in"]');
   const nodeElements = new Map([...world.querySelectorAll("[data-graph-node]")].map(item=>[item.dataset.graphNode,item]));
   const chapterElements = [...world.querySelectorAll("[data-graph-chapter]")];
   const wires = new Map([...svg.querySelectorAll("[data-graph-edge]")].map(item=>[item.dataset.graphEdge,{
@@ -267,12 +276,23 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let view, width, height, fittedScale=1, scale=1, x=0, y=0, resizeFrame=0, inView=true, pan=Boolean(viewState?.pan), drag;
   const panButton=panel.querySelector('[data-graph-command="pan"]');
-  panButton.setAttribute('aria-pressed',String(pan));
-  viewport.toggleAttribute('data-graph-pan',pan);
+  function updatePan() {
+    panButton.setAttribute("aria-pressed",String(pan));
+    viewport.toggleAttribute("data-graph-pan",pan);
+    panState.textContent = pan ? "켬" : "끔";
+    hint.textContent = pan
+      ? "그래프의 빈 공간을 드래그해 옮기세요. 키보드는 그래프에 초점을 두고 방향키를 사용하세요."
+      : "전체 보기는 모든 노드를 맞추고, 100% 중앙 정렬은 원래 크기로 돌아갑니다.";
+  }
+  updatePan();
 
-  function applyTransform() {
+  function applyTransform(updateZoom = true) {
     world.style.transform = `translate(${x}px,${y}px) scale(${scale})`;
-    output.value = `${Math.round(scale*100)}%`;
+    if (updateZoom) {
+      output.value = `${Math.round(scale*100)}%`;
+      zoomOut.disabled = scale <= Math.min(.5,fittedScale);
+      zoomIn.disabled = scale >= 2.5;
+    }
   }
 
   function fit(resetScale = false) {
@@ -357,21 +377,22 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     if (!resizeFrame) resizeFrame=requestAnimationFrame(draw);
   }
 
-  function select(node,edge,initial=false) {
-    const related = new Set(node?[String(node.id)]:[String(edge.from),String(edge.to)]);
-    const activeEdges = edges.filter(item=>edge ? item.id===edge.id : item.from===node.id || item.to===node.id);
+  function select(node,edge,example=false) {
+    const hasSelection = Boolean(node || edge) && !example;
+    const related = new Set(node ? [String(node.id)] : []);
+    const activeEdges = edges.filter(item=>edge ? item.id===edge.id : node && (item.from===node.id || item.to===node.id));
     const activeIds = new Set(activeEdges.map(item=>String(item.id)));
     for (const item of activeEdges) { related.add(String(item.from)); related.add(String(item.to)); }
     for (const [id,element] of nodeElements) {
       element.setAttribute("aria-pressed",String(String(node?.id ?? "")===id));
-      element.toggleAttribute("data-graph-dim",!initial && !related.has(id));
+      element.toggleAttribute("data-graph-dim",hasSelection && !related.has(id));
     }
     for (const [id,{item}] of wires) {
-      item.setAttribute("aria-pressed",String(String(edge?.id ?? "")===id));
+      item.setAttribute("aria-pressed",String(hasSelection && String(edge?.id ?? "")===id));
       item.toggleAttribute("data-lab-active",activeIds.has(id));
-      item.toggleAttribute("data-graph-dim",!initial && !activeIds.has(id));
+      item.toggleAttribute("data-graph-dim",hasSelection && !activeIds.has(id));
     }
-    onSelect(node ? {node} : {edge});
+    if (!example) onSelect(node ? {node} : edge ? {edge} : undefined);
   }
 
   function activate(element) {
@@ -386,8 +407,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       const key=button.dataset.graphCommand;
       if (key==="pan") {
         pan=!pan;
-        button.setAttribute("aria-pressed",String(pan));
-        viewport.toggleAttribute("data-graph-pan",pan);
+        updatePan();
       } else if (key==="fit" || key==="reset") fit(key==="reset");
       else zoom(key==="zoom-in"?1.2:1/1.2);
       return;
@@ -405,7 +425,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     else if (pan && event.key.startsWith("Arrow")) {
       x+=event.key==="ArrowLeft"?28:event.key==="ArrowRight"?-28:0;
       y+=event.key==="ArrowUp"?28:event.key==="ArrowDown"?-28:0;
-      applyTransform();
+      applyTransform(false);
     } else return;
     event.preventDefault();
   });
@@ -426,7 +446,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     if (drag?.id!==event.pointerId) return;
     const nextX=event.clientX-drag.left, nextY=event.clientY-drag.top;
     if (distance(nextX-x,nextY-y)<1) return;
-    x=nextX;y=nextY;applyTransform();
+    x=nextX;y=nextY;applyTransform(false);
   });
   const release=event=>{
     if (drag?.id!==event.pointerId) return;
@@ -447,9 +467,9 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   if (initialSelection?.node) select(initialSelection.node,undefined);
   else if (initialSelection?.edge) select(undefined,initialSelection.edge);
   else if (first) select(undefined,first,true);
-  else if (nodes.length) select(nodes[0],undefined,true);
 
   return {
+    clearSelection:()=>select(),
     snapshot:()=>({x,y,scale,width,pan}),
     dispose(){
       listeners.abort();resize.disconnect();visibility.disconnect();
