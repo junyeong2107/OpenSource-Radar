@@ -276,7 +276,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let view, width, height, fittedScale=1, scale=1, x=0, y=0, resizeFrame=0, inView=true, pan=Boolean(viewState?.pan), drag;
   let overview=Boolean(viewState?.overview);
-  const content=viewport.closest(".front-content");
+  const content=viewport.closest(".front-view");
   const map=root.closest(".research-map") ?? panel;
   const panButton=panel.querySelector('[data-graph-command="pan"]');
   function updatePan() {
@@ -314,8 +314,11 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     x=(width-view.width*scale)/2;
     y=(height-view.height*scale)/2;
     applyTransform();
-    if (reveal && content && viewport.getBoundingClientRect().bottom>content.getBoundingClientRect().bottom) {
-      map.scrollIntoView({block:"start"});
+    if (reveal && content) {
+      const bounds=content.getBoundingClientRect();
+      if (map.getBoundingClientRect().top<bounds.top || viewport.getBoundingClientRect().bottom>bounds.bottom) {
+        map.scrollIntoView({block:"start"});
+      }
     }
   }
 

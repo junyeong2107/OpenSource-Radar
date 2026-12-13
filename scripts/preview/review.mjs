@@ -243,6 +243,12 @@ async function verifyGraphs(page, profile) {
     return graph.left>=canvas.left-2&&graph.top>=canvas.top-2&&graph.right<=canvas.right+2&&graph.bottom<=canvas.bottom+2;
   });
   assert.ok(overviewFits,'Overview fits the full graph inside the canvas');
+  if (profile==='mobile') {
+    assert.ok(await viewport.evaluate(element=>{
+      const canvas=element.getBoundingClientRect(), scrollport=element.closest('.front-view').getBoundingClientRect();
+      return canvas.top>=scrollport.top-2 && canvas.bottom<=Math.min(scrollport.bottom,innerHeight)+2;
+    }),'The entire mobile overview is visible in the scrollport');
+  }
   await page.getByRole('button',{name:'100% 중앙 정렬',exact:true}).click();
   assert.equal(await page.locator('.graph-zoom').innerText(),'100%');
   const search=page.locator('.research-filters input[name=query]');
