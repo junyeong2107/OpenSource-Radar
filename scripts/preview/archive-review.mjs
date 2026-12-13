@@ -32,6 +32,13 @@ export async function verifyArchive(page, base, {large=false}={}) {
     assert.equal(requests.some(url=>url.pathname==="/api/projects"),false,"The picker waits until opened");
     await tab("reports");
     if (!large) {
+      const endpoint=base+"/api/reports?view=archive&limit=1";
+      const firstPage=await (await page.request.get(endpoint)).json();
+      const secondPage=await (await page.request.get(endpoint+"&page=2&"+new URLSearchParams({
+        snapshot:firstPage.snapshot,cursor:firstPage.nextCursor,
+      }))).json();
+      assert.equal(secondPage.total,firstPage.total);
+      assert.notEqual(secondPage.items[0].id,firstPage.items[0].id);
       await search("후속 검증 항목","보고서 3건 중 3건 표시");
       await selectProject("time-series","radar-local-fixtures/time-series");
       await count("보고서 1건 중 1건 표시");
@@ -129,6 +136,14 @@ export async function verifyArchive(page, base, {large=false}={}) {
     await pager.getByRole("button",{name:"다음"}).click();
     await count(`아이디어 ${archiveSize}건 중 5건 표시`);
     assert.equal(new Set([...titles,...secondIdeas,...await ideaTitles()]).size,archiveSize);
+    await page.route(url=>url.pathname==="/api/ideas"&&url.searchParams.has("snapshot"),
+      route=>route.fulfill({json:{stale:true}}),{times:1});
+    await pager.getByRole("button",{name:"이전"}).click();
+    await count("아이디어 검색 갱신 필요");
+    assert.equal(await workspace.locator(".archive-result:visible").count(),0);
+    await pager.getByRole("button",{name:"검색 갱신"}).click();
+    await pager.getByText("1 / 3쪽").waitFor();
+    assert.equal(await query.inputValue(),archiveTerm);
     assert.ok(requests.every(url=>Number(url.searchParams.get("limit"))<=12));
   } finally {page.off("request",record);}
 }

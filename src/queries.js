@@ -26,9 +26,66 @@ function paging(params, key="page", defaultSize=25, maxSize=50) {
 function pageRows(rows, page, map=rowData) {
   return {items:rows.slice(0,page.size).map(map),page:page.page,size:page.size,hasNext:rows.length>page.size};
 }
-async function countedRows(db, page, list, count, map=rowData) {
-  const [rows,total]=await db.batch([list,count]);
-  return {...pageRows(rows.results,page,map),total:total.results[0].total};
+function archiveToken(value) {
+  return btoa(JSON.stringify(value)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+}
+function readArchiveToken(raw) {
+  try {
+    if (!/^[\w-]{1,1400}$/.test(raw)) throw Error();
+    return JSON.parse(atob(raw.replaceAll("-","+").replaceAll("_","/")));
+  } catch { fail("보관함 페이지 정보가 올바르지 않습니다."); }
+}
+async function archiveWindow(db, params, reports, reportArgs=[]) {
+  const kind=reports?"reports":"ideas";
+  const raw=params.get("snapshot");
+  // Pin by insertion order so reports published with an earlier date stay outside this search.
+  // The token holds a public ID, never the internal SQLite row number.
+  const state=raw ? readArchiveToken(raw) : {
+    at:new Date().toISOString(),
+    anchor:(await all(db,reports
+      ? `${publicReportsCte} SELECT r.id FROM public_reports r JOIN reports live ON live.id=r.id ORDER BY live.rowid DESC LIMIT 1`
+      : "SELECT id FROM ideas ORDER BY rowid DESC LIMIT 1",...reportArgs))[0]?.id??"",
+  };
+  if (raw && state?.kind!==kind) fail("보관함 페이지 정보가 올바르지 않습니다.");
+  const {anchor,at,revision}=state;
+  if (anchor!=="") id(anchor,"보관함");
+  if (raw && !reports && !/^[a-f0-9]{64}$/.test(revision??"")) fail("보관함 페이지 정보가 올바르지 않습니다.");
+  const since=date(at,"보관함 검색 시각");
+  const cursor=params.get("cursor");
+  const after=cursor ? readArchiveToken(cursor) : null;
+  if (cursor) {
+    if (!raw || !after || after.kind!==kind) fail("보관함 페이지 정보가 올바르지 않습니다.");
+    after.at=date(after.at,"페이지 정렬 시각");
+    id(after.id,"페이지 자료");
+  }
+  return {anchor,at:since,revision,raw,after,kind};
+}
+async function archiveRows(db,{page,window,cte="",columns,base,args,alias,orderAt,map=rowData,reportArgs=[]}) {
+  const {after,anchor,kind}=window;
+  const where=`${base ? " AND" : " WHERE"} ${kind==="reports"
+    ? "EXISTS (SELECT 1 FROM reports live WHERE live.id=r.id AND live.rowid <= (SELECT pinned.rowid FROM reports pinned JOIN public_reports visible ON visible.id=pinned.id WHERE pinned.id=?))"
+    : "i.rowid <= (SELECT rowid FROM ideas WHERE id=?)"}`;
+  const from=`FROM ${kind==="reports"?"public_reports r":"ideas i"} ${base}${where}`;
+  const whereAfter=after ? ` AND (${orderAt} < ? OR (${orderAt} = ? AND ${alias}.id > ?))` : "";
+  const filter=[...reportArgs,...args,anchor];
+  const statements=[
+    db.prepare(`${cte} SELECT ${columns},${orderAt} AS cursor_at,${alias}.id AS cursor_id ${from}${whereAfter}
+      ORDER BY ${orderAt} DESC,${alias}.id ASC LIMIT ?`).bind(...filter,...(after?[after.at,after.at,after.id]:[]),page.size+1),
+    db.prepare(`${cte} SELECT count(*) AS total ${from}`).bind(...filter),
+  ];
+  // New ideas are excluded by the anchor. Edits to existing ideas can change the ordering or filters.
+  if (kind==="ideas") statements.push(db.prepare(`SELECT h.id,h.at FROM idea_revisions h
+    JOIN ideas i ON i.id=h.idea_id WHERE i.rowid <= (SELECT rowid FROM ideas WHERE id=?)
+    ORDER BY h.rowid DESC LIMIT 1`).bind(anchor));
+  const [rows,count,history]=await db.batch(statements);
+  const revision=history ? await hash([anchor,history.results[0]??null]) : undefined;
+  if (window.raw && revision!==window.revision) return {stale:true};
+  // A previously public anchor can be withdrawn by the integrity check.
+  if (after && !count.results[0].total) return {stale:true};
+  const result=pageRows(rows.results,page,map);
+  const last=rows.results[page.size-1];
+  return {...result,total:count.results[0].total,snapshot:window.raw??archiveToken({kind,anchor,at:window.at,revision}),
+    nextCursor:result.hasNext?archiveToken({kind,at:last.cursor_at,id:last.cursor_id}):null};
 }
 function conditionSet() {
   const clauses=[], args=[];
@@ -195,40 +252,42 @@ function reportsFilter(params) {
   linkedSearch(f,text,fields.join("||' '||"),linked,projects,combined ? projectWords : "p.repo");
   return f;
 }
-function workspacePeriod(f, params, column) {
+function workspacePeriod(f, params, column, asOf) {
   const raw=params.get("period");
   if (!raw) return;
   const days=Number(raw);
   if (!["7","30","90"].includes(raw)) fail("보관함 기간이 올바르지 않습니다.");
-  f.add(`${column} >= ?`,new Date(Date.now()-days*dayMs).toISOString());
+  f.add(`${column} >= ?`,new Date(Date.parse(asOf)-days*dayMs).toISOString());
 }
 async function reportsPageData(db, params) {
   const page=paging(params), f=reportsFilter(params);
   const archive=params.get("view")==="archive";
   const includeLinks=archive || params.get("view")==="workspace";
+  const reportArgs=await publicReportArgs(db);
+  const window=archive ? await archiveWindow(db,params,true,reportArgs) : null;
   const projectLinks=includeLinks ? `,(SELECT json_group_array(json_object('id',p.id,'repo',p.repo))
     FROM report_projects l JOIN projects p ON p.id=l.project_id WHERE l.report_id=r.id) AS links` : "";
   if (archive) {
-    workspacePeriod(f,params,"r.published_at");
+    workspacePeriod(f,params,"r.published_at",window.at);
     const project=params.get("project");
     if (project) f.add("EXISTS (SELECT 1 FROM report_projects l WHERE l.report_id=r.id AND l.project_id=?)",id(project,"프로젝트"));
   }
-  const reportArgs=await publicReportArgs(db);
   const base=`FROM public_reports r ${f.where()}`;
   const args=[...reportArgs,...f.args];
   const list=`${publicReportsCte} SELECT ${reportPreview}${projectLinks} ${base}
     ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`;
   const map=includeLinks ? row=>({...rowData(row),linkedProjects:JSON.parse(row.links)}) : rowData;
-  if (archive) return countedRows(db,page,db.prepare(list).bind(...args,page.size+1,page.offset),
-    db.prepare(`${publicReportsCte} SELECT count(*) AS total ${base}`).bind(...args),map);
+  if (archive) return archiveRows(db,{page,window,cte:publicReportsCte,columns:reportPreview+projectLinks,
+    base:f.where(),args:f.args,alias:"r",orderAt:"r.published_at",map,reportArgs});
   return pageRows(await all(db,list,...args,page.size+1,page.offset),page,map);
 }
 async function ideasPageData(db, params) {
   const page=paging(params,"ideaPage"), f=conditionSet();
   const archive=params.get("view")==="archive";
+  const window=archive ? await archiveWindow(db,params,false) : null;
   for (const key of ["type","status"]) if (params.get(key)) f.add(`${json(key,"i") }=?`,params.get(key));
   if (archive) {
-    workspacePeriod(f,params,"i.updated_at");
+    workspacePeriod(f,params,"i.updated_at",window.at);
     const project=params.get("project");
     if (project) f.add("EXISTS (SELECT 1 FROM json_each(i.data,'$.projectIds') WHERE value=?)",id(project,"프로젝트"));
     if (params.get("active")==="1") f.add(`${json("status","i")} IN ('review','candidate','building')`);
@@ -241,9 +300,9 @@ async function ideasPageData(db, params) {
   const base=`FROM ideas i ${f.where()}`;
   const list=`SELECT i.data ${base} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`;
   const args=[...f.args,page.size+1,page.offset];
-  const result=archive ? await countedRows(db,page,db.prepare(list).bind(...args),
-    db.prepare(`SELECT count(*) AS total ${base}`).bind(...f.args))
+  const result=archive ? await archiveRows(db,{page,window,columns:"i.data",base:f.where(),args:f.args,alias:"i",orderAt:"i.updated_at"})
     : pageRows(await all(db,list,...args),page);
+  if (result.stale) return result;
   return {...result,projects:await projectNames(db,result.items.flatMap(i=>i.projectIds))};
 }
 async function projectNames(db, ids, research=false) {

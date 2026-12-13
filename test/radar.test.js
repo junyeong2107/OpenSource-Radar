@@ -64,15 +64,42 @@ test("전체 보관함은 오래된 본문과 관련 프로젝트를 검색하�
   const picker=await read("projects",{q:"z-archive-older",limit:"12"});
   assert.deepEqual(picker.items.map(project=>project.repo),[archiveRepo]);
   const project=picker.items[0].id;
+  const oldDate="2026-01-01T00:00:00.000Z";
+  async function add(requestId,count) {
+    const incoming=Array.from({length:count},(_,i)=>`${requestId}-${i}`);
+    const result=await call(db,"/api/write",{schemaVersion:1,requestId,
+      reports:incoming.map((id,i)=>({id:`report-${id}`,type:"daily",title:id,body:archiveTerm,
+        publishedAt:i%2?oldDate:new Date().toISOString()})),
+      ideas:incoming.map(id=>({id:`idea-${id}`,title:id,body:archiveTerm})),
+    });
+    assert.ok(result.res.ok,JSON.stringify(result.data));
+  }
+  // Tie the 12th and 13th ordering timestamps in both collections.
+  for (const [table,column,prefix] of [["reports","published_at","report"],["ideas","updated_at","idea"]]) {
+    db.prepare(`UPDATE ${table} SET ${column}=(SELECT ${column} FROM ${table} WHERE id=?) WHERE id=?`)
+      .bind(`archive-${prefix}-11`,`archive-${prefix}-12`).run();
+  }
+  const first=new Map();
+  for (const kind of ["reports","ideas"]) first.set(kind,await read(kind,{q:archiveTerm,limit:"12"}));
+  await add("archive-insert-one",1);
+  await add("archive-insert-many",3);
+  const second=new Map();
   for (const [kind,pageKey] of [["reports","page"],["ideas","ideaPage"]]) {
-    const recovered=[];
-    for(let page=1;page<=4;page++) {
-      const result=await read(kind,{q:archiveTerm,limit:"12",[pageKey]:String(page)});
-      assert.equal(result.total,archiveSize);
-      assert.equal(result.hasNext,page<=2);
-      assert.equal(result.items.length,[12,12,5,0][page-1]);
-      recovered.push(...result.items.map(item=>item.id));
-    }
+    const start=first.get(kind);
+    second.set(kind,await read(kind,{q:archiveTerm,limit:"12",snapshot:start.snapshot,cursor:start.nextCursor,[pageKey]:"2"}));
+  }
+  await add("archive-insert-after-page-two",2);
+  for (const [kind,pageKey] of [["reports","page"],["ideas","ideaPage"]]) {
+    const start=first.get(kind), middle=second.get(kind);
+    const filters={q:archiveTerm,limit:"12",snapshot:start.snapshot};
+    const end=await read(kind,{...filters,cursor:middle.nextCursor,[pageKey]:"3"});
+    const backwards=await read(kind,filters);
+    assert.deepEqual(backwards,start);
+    assert.deepEqual(await read(kind,{...filters,cursor:start.nextCursor,[pageKey]:"2"}),middle);
+    for (const result of [start,middle,end]) assert.equal(result.total,archiveSize);
+    assert.deepEqual([start,middle,end].map(result=>result.items.length),[12,12,5]);
+    assert.equal(end.nextCursor,null);
+    const recovered=[start,middle,end].flatMap(result=>result.items.map(item=>item.id));
     assert.deepEqual(recovered,Array.from({length:archiveSize},(_,index)=>
       `archive-${kind.slice(0,-1)}-${String(index).padStart(2,"0")}`));
     assert.equal((await read(kind,{q:archiveTerm,project,period:"7"})).total,0);
@@ -85,6 +112,14 @@ test("전체 보관함은 오래된 본문과 관련 프로젝트를 검색하�
   const active=await read("ideas",{q:archiveTerm,project,period:"30",status:"candidate",active:"1"});
   assert.equal(active.total,5);
   assert.equal((await read("ideas",{project,active:"1",status:"hold"})).total,0);
+  const edit=await call(db,"/api/write",{schemaVersion:1,requestId:"archive-existing-idea-update",
+    ideas:[{id:"archive-idea-20",status:"hold"}]});
+  assert.ok(edit.res.ok);
+  assert.deepEqual(await read("ideas",{q:archiveTerm,limit:"12",snapshot:first.get("ideas").snapshot,
+    cursor:first.get("ideas").nextCursor,ideaPage:"2"}),{stale:true});
+  assert.deepEqual(await read("ideas",{q:archiveTerm,project,period:"30",status:"candidate",active:"1",
+    snapshot:active.snapshot}),{stale:true});
+  assert.equal((await read("ideas",{q:archiveTerm,project,period:"30",status:"candidate",active:"1"})).total,4);
 });
 
 test("성장률은 지표별 최신 시각과 비교 기간에 가까운 관측값만 사용", async t => {

@@ -51,6 +51,7 @@ export function mountWorkspace(root) {
     <button type="button" class="front-button" data-archive-page="-1">이전</button>
     <span data-archive-page-label></span>
     <button type="button" class="front-button" data-archive-page="1">다음</button>
+    <button type="button" class="front-button" data-archive-refresh>검색 갱신</button>
   </nav>
   <form class="archive-search" role="search" aria-label="연구 자료 검색 및 필터">
     <label class="archive-query">${icon("search")}<input type="search" name="q" placeholder="보고서 및 아이디어 검색" aria-label="보고서 및 아이디어 검색"></label>
@@ -85,6 +86,7 @@ export function mountWorkspace(root) {
   const visibleKinds = () => tab === "all" ? ["reports","ideas"] : [tab === "reports" ? "reports" : "ideas"];
   const activeEntry = () => location.pathname === "/" && location.hash === "#workspace";
   let tab, page, project, projectRepo, selectedStatus;
+  let session;
   let resultRequest, projectRequest, ready, viewKey, pickerPage=1;
   let records = {};
 
@@ -97,13 +99,14 @@ export function mountWorkspace(root) {
       project:saved?.project ?? "",
       projectRepo:saved?.projectRepo ?? "",
       status:Object.hasOwn(states,saved?.status) ? saved.status : "",
-      page:Number.isSafeInteger(saved?.page) && saved.page>0 ? saved.page : 1,
+      page:Number.isSafeInteger(saved?.page) && saved.page>1 && saved.session?.cursors?.[saved.page-1] ? saved.page : 1,
+      session:saved?.session ?? null,
     };
   }
 
   function searchState() {
     const {q, period}=search.elements;
-    return {tab,q:q.value,period:period.value,project,projectRepo,status:selectedStatus,page};
+    return {tab,q:q.value,period:period.value,project,projectRepo,status:selectedStatus,page,session};
   }
 
   function rememberSearch() {
@@ -138,6 +141,7 @@ export function mountWorkspace(root) {
       const result=records[kind];
       if (!result) return `${labels[kind]} 불러오는 중`;
       if (result.failed) return `${labels[kind]} 조회 실패`;
+      if (result.stale) return `${labels[kind]} 검색 갱신 필요`;
       return `${labels[kind]} ${number.format(result.total)}건 중 ${number.format(result.items.length)}건 표시`;
     });
     const criteria = [
@@ -158,17 +162,23 @@ export function mountWorkspace(root) {
     grid.setAttribute("aria-busy",String(!result));
     if (!result) grid.innerHTML='<p class="archive-state">자료를 불러오는 중입니다.</p>';
     else if (result.failed) grid.innerHTML=`<p class="archive-state">자료를 불러오지 못했습니다. <button type="button" data-archive-retry="${kind}">다시 시도</button></p>`;
+    else if (result.stale) grid.innerHTML='<p class="archive-state">검색 중인 자료가 변경되었습니다. 검색을 갱신하면 첫 페이지부터 최신 결과를 볼 수 있습니다.</p>';
     else {
       const names=new Map(result.projects?.map(item=>[item.id,item.repo]));
       grid.innerHTML=result.items.map(item=>kind==="reports" ? renderFolder(item) : renderIdea(item,names)).join("") ||
         '<p class="archive-state">조건에 맞는 자료가 없습니다.</p>';
     }
     if (tab!=="all") {
-      const pages=result && !result.failed ? Math.ceil(result.total/result.size) : 0;
-      pager.hidden=pages<2;
-      pager.querySelector("[data-archive-page-label]").textContent=`${page} / ${pages}쪽`;
-      pager.querySelector('[data-archive-page="-1"]').disabled=page<=1;
-      pager.querySelector('[data-archive-page="1"]').disabled=page>=pages;
+      const pages=result && !result.failed && !result.stale ? Math.ceil(result.total/result.size) : 0;
+      pager.hidden=!result || Boolean(result.failed);
+      const label=pager.querySelector("[data-archive-page-label]");
+      label.hidden=pages<2;
+      label.textContent=`${page} / ${pages}쪽`;
+      const previous=pager.querySelector('[data-archive-page="-1"]');
+      const next=pager.querySelector('[data-archive-page="1"]');
+      previous.hidden=next.hidden=pages<2;
+      previous.disabled=page<=1;
+      next.disabled=!result?.nextCursor;
     }
     renderCounts();
   }
@@ -183,6 +193,10 @@ export function mountWorkspace(root) {
     }
     for (const [key,value] of Object.entries(fields)) if (value) params.set(key,value);
     params.set(kind==="reports"?"page":"ideaPage",String(page));
+    if (session) {
+      params.set("snapshot",session.snapshot);
+      if (session.cursors[page-1]) params.set("cursor",session.cursors[page-1]);
+    }
     return params;
   }
 
@@ -214,10 +228,15 @@ export function mountWorkspace(root) {
         try { result=await load(`/api/${kind}?${paramsFor(kind)}`,request.signal); }
         catch { result={failed:true}; }
         if (request.signal.aborted) return;
-        if (tab!=="all" && page>1 && !result.failed && !result.items.length) {
-          page=Math.max(1,Math.ceil(result.total/result.size));
-          rememberSearch();
-          return refresh();
+        if (tab!=="all" && !result.failed && !result.stale) {
+          if (session && (result.total!==session.total || (page>1 && !result.items.length))) result={stale:true};
+          else {
+            const cursors=(session?.cursors ?? [null]).slice(0,page);
+            if (result.nextCursor) cursors.push(result.nextCursor);
+            session={snapshot:result.snapshot,total:result.total,cursors};
+            viewKey=JSON.stringify(searchState());
+            rememberSearch();
+          }
         }
         records[kind]=result;
         renderResults(kind);
@@ -258,6 +277,7 @@ export function mountWorkspace(root) {
 
   function applyFilters(delay=0) {
     page=1;
+    session=null;
     updateControls();
     rememberSearch();
     return refresh({delay});
@@ -266,7 +286,7 @@ export function mountWorkspace(root) {
   function restore() {
     const saved=readSearch();
     if (viewKey===JSON.stringify(saved)) return ready;
-    ({tab,page,project,projectRepo,status:selectedStatus}=saved);
+    ({tab,page,project,projectRepo,status:selectedStatus,session}=saved);
     search.elements.q.value=saved.q;
     search.elements.period.value=saved.period;
     updateControls();
@@ -280,6 +300,7 @@ export function mountWorkspace(root) {
       tab=button.dataset.archiveTab;
       void applyFilters();
     } else if (button.dataset.archiveRetry) void refresh({retry:true});
+    else if (button.hasAttribute("data-archive-refresh")) void applyFilters();
     else if (button.dataset.archivePage) {
       page+=Number(button.dataset.archivePage);
       rememberSearch();
