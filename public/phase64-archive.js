@@ -67,8 +67,8 @@ export async function mountWorkspace(root) {
   for (const key of ["q", "period"]) search.elements[key].value = saved?.[key] ?? "";
 
   function rememberSearch() {
-    const {q, status, period} = search.elements;
-    history.replaceState({...history.state, archiveSearch:{tab, q:q.value, status:status.value,
+    const {q, period} = search.elements;
+    history.replaceState({...history.state, archiveSearch:{tab, q:q.value, status:selectedStatus,
       period:period.value, project:selectedProject}}, "");
   }
 
@@ -77,11 +77,13 @@ export async function mountWorkspace(root) {
     if (status.dataset.tab !== tab) {
       const active = tab === "active";
       if (active && !activeStates.has(selectedStatus)) selectedStatus = "";
-      const options = Object.entries(states).filter(([key]) => !active || activeStates.has(key));
-      status.replaceChildren(new Option(active ? "진행 상태 전체" : "아이디어 상태 전체", ""),
+      const ideasVisible = tab !== "reports";
+      const options = Object.entries(states).filter(([key]) => ideasVisible && (!active || activeStates.has(key)));
+      const allStates = active ? "진행 상태 전체" : ideasVisible ? "아이디어 상태 전체" : "상태 미적용";
+      status.replaceChildren(new Option(allStates, ""),
         ...options.map(([key,label]) => new Option(label,key)));
-      status.value = selectedStatus;
-      status.disabled = tab === "reports";
+      status.value = ideasVisible ? selectedStatus : "";
+      status.disabled = !ideasVisible;
       status.dataset.tab = tab;
     }
     const terms = q.value.trim().toLocaleLowerCase("ko").split(/\s+/u);

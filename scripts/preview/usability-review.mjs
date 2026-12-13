@@ -38,10 +38,13 @@ export async function verifyUsability(page, base, captureDir) {
   await archive.getByText('아이디어 상태 개발 중',{exact:false}).waitFor();
   await page.locator('[data-archive-tab=reports]').click();
   assert.equal(await status.isDisabled(),true);
+  assert.equal(await status.locator('option:checked').innerText(),'상태 미적용');
   await archiveForm.locator('[name=q]').fill('스키마');
   await archive.getByText('보고서 1건',{exact:false}).waitFor();
   await archive.getByText('검색어 ‘스키마’',{exact:false}).waitFor();
   await capture('workspace');
+  await page.locator('[data-archive-tab=ideas]').click();
+  assert.equal(await status.inputValue(),'building');
 
   await page.goto(base+'/reports?type=daily&reportFrom=2026-12-06&reportTo=2026-12-07&q='+encodeURIComponent('스키마'));
   await page.locator('[data-action=export-reports]').click();
