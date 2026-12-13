@@ -35,7 +35,7 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
   const skip = document.querySelector(".skip");
   const scroll = createScrollMemory();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let current, displayed, pending, animation;
+  let current, displayed, pending, transition, animation;
   let dragPointer = null;
   let touch;
 
@@ -50,6 +50,7 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
     const section = sections.get(name);
     current = name;
     displayed = request;
+    document.documentElement.removeAttribute("data-workspace-entry");
     body.dataset.scene = name;
     header.hidden = name !== "intro";
     app.hidden = name === "intro";
@@ -84,18 +85,27 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
   }
 
   async function present(request, update) {
+    if (transition) await transition;
     if (pending !== request) return;
-    const {name, path} = request;
-    if (!displayed || motion.matches || (current === name && displayed.path === path)) {
+    if (!displayed || motion.matches || (current === request.name && displayed.path === request.path)) {
       render(request, update);
       return;
     }
+    const running = animateTransition(request, update);
+    transition = running;
+    try { await running; }
+    finally { if (transition === running) transition = undefined; }
+  }
+
+  async function animateTransition(request, update) {
+    const {name, path} = request;
     const shore = current === "intro" || name === "intro";
     const anchors = [...rail.querySelectorAll(":scope > a")];
     const next = anchors.findIndex(link => currentMenu(name, path, link));
     const active = anchors.findIndex(link => link.getAttribute("aria-current") === "page");
     body.dataset.sceneTransition = shore ? "shore" : "network";
-    body.dataset.sceneDirection = next < active ? "reverse" : "forward";
+    const reverse = next < active || (next === active && displayed.path.startsWith(path + "/"));
+    body.dataset.sceneDirection = reverse ? "reverse" : "forward";
     if (!shore) {
       const {left, top, right, bottom} = sections.get(current).getBoundingClientRect();
       veil.style.inset = top+"px "+(innerWidth-right)+"px "+(innerHeight-bottom)+"px "+left+"px";
@@ -104,9 +114,10 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
     animation = veil.animate([{opacity:0}, {opacity:peak}], {duration:shore?210:150, easing:"ease-in", fill:"both"});
     try {
       await animation.finished;
-      if (pending !== request) return;
-      render(request, update);
-      body.dataset.sceneEntering = name;
+      if (pending === request) {
+        render(request, update);
+        body.dataset.sceneEntering = name;
+      }
       const cover = animation;
       animation = veil.animate([{opacity:peak}, {opacity:0}], {duration:320, easing:"ease-out", fill:"both"});
       cover.cancel();
@@ -115,7 +126,7 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
       if (error.name !== "AbortError") throw error;
       if (pending === request && displayed !== request) render(request, update);
     } finally {
-      if (pending === request) clearTransition();
+      clearTransition();
     }
   }
 
@@ -124,7 +135,6 @@ export function setupScenes(mount, {loadPage, rememberContent, updatePageToolbar
     if (pending?.key === key || (!pending && displayed?.key === key)) return;
     const request = {name:readScene(), path:location.pathname, key, focus};
     pending = request;
-    clearTransition();
     try {
       if (request.name === "page") {
         if (!displayed) render(request);

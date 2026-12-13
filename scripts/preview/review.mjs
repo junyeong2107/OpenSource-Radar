@@ -299,13 +299,62 @@ async function spotlight(page, path) {
   assert.equal(await active.getAttribute('href'),path);
 }
 
+async function verifyInterruptedNavigation() {
+  const page=await browser.newPage({viewport:{width:1440,height:900}});
+  let releaseModule,releaseIdeas;
+  const moduleGate=new Promise(resolve=>{releaseModule=resolve;});
+  const ideasGate=new Promise(resolve=>{releaseIdeas=resolve;});
+  try {
+    await page.route('**/phase64-home.js',async route=>{await moduleGate;await route.continue();},{times:1});
+    await page.goto(base+'/#workspace',{waitUntil:'commit'});
+    await page.locator('.topbar').waitFor();
+    assert.equal(await page.locator('#intro').isVisible(),false,'A deep link must begin with the common frame');
+    releaseModule();
+    await spotlight(page,'/#workspace');
+    await page.route('**/api/ideas**',async route=>{await ideasGate;await route.continue();},{times:1});
+    const samples=await page.evaluateHandle(()=>{
+      const veil=document.querySelector('.scene-veil');
+      const result={maxDrop:0,frames:0,done:false};
+      let opacity=0,previous=performance.now();
+      function frame(now){
+        const next=Number(getComputedStyle(veil).opacity);
+        if(now-previous<45) result.maxDrop=Math.max(result.maxDrop,opacity-next);
+        previous=now;
+        opacity=next;
+        result.frames++;
+        if(!result.done) requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      return result;
+    });
+    const rail=page.locator('.workspace-rail');
+    await rail.hover({position:{x:70,y:114}});
+    await page.mouse.wheel(0,135);
+    await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.scene-veil')).opacity)>.42);
+    await page.evaluate(()=>document.querySelector('.workspace-rail a[href="/ideas"]').click());
+    for(let i=0;i<5;i++) await page.mouse.wheel(0,135);
+    await page.waitForTimeout(160);
+    releaseIdeas();
+    await spotlight(page,'/ideas');
+    const measurement=await samples.evaluate(value=>{value.done=true;return value;});
+    assert.ok(measurement.frames>10);
+    assert.ok(measurement.maxDrop<.25,'Interrupting the fade must not uncover the old content in one frame');
+    assert.equal(new URL(page.url()).pathname,'/ideas','Wheel inertia must not skip the clicked destination');
+    return {stableDirectEntry:true,interruptedFade:true,wheelBurst:true};
+  } finally {
+    releaseModule();
+    releaseIdeas();
+    await page.close();
+  }
+}
+
 async function verifySidebarJourney() {
   const context=await browser.newContext({viewport:{width:1440,height:900},recordVideo:{dir:output,size:{width:1280,height:800}}});
   await context.addInitScript(()=>{
     window.__reviewTransitions=[];
     new MutationObserver(()=>{
       const style=document.body?.dataset.sceneTransition;
-      if(style) window.__reviewTransitions.push({path:location.pathname+location.hash,style});
+      if(style) window.__reviewTransitions.push({path:location.pathname+location.hash,style,direction:document.body.dataset.sceneDirection});
     }).observe(document,{subtree:true,attributes:true,attributeFilter:["data-scene-transition"]});
   });
   const page=await context.newPage();
@@ -367,7 +416,7 @@ async function verifySidebarJourney() {
     const path=await report.getAttribute('href');
     await report.click();
     await page.waitForURL(base+path);
-    await page.waitForFunction(path=>window.__reviewTransitions.some(event=>event.style==='network'&&event.path===path),path);
+    await page.waitForFunction(path=>window.__reviewTransitions.some(event=>event.style==='network'&&event.path===path&&event.direction==='forward'),path);
     await page.locator('#content .report-sheet').waitFor();
     await page.waitForFunction(()=>!document.body.hasAttribute('data-scene-transition'));
     assert.equal(await rail.locator('a[aria-current="page"]').getAttribute('href'),'/reports');
@@ -375,7 +424,7 @@ async function verifySidebarJourney() {
     await page.goBack();
     await page.waitForFunction(()=>document.querySelector('.workspace-rail [aria-current=page]')?.getAttribute('href')==='/reports');
     await spotlight(page,'/reports');
-    await page.waitForFunction(()=>window.__reviewTransitions.some(event=>event.style==='network'&&event.path==='/reports'));
+    await page.waitForFunction(()=>window.__reviewTransitions.some(event=>event.style==='network'&&event.path==='/reports'&&event.direction==='reverse'));
     await page.evaluate(()=>{
       const rail=document.querySelector('.workspace-rail');
       for (const path of ['/#workspace','/ideas','/search']) rail.querySelector('a[href="'+path+'"]').click();
@@ -599,6 +648,7 @@ try {
   await assertPublic();
   results.deferredIntro=await verifyDeferredIntro();
   results.sidebar=await verifySidebarJourney();
+  results.interruptedNavigation=await verifyInterruptedNavigation();
   for (const [profile, options] of [['desktop',{viewport:{width:1440,height:900}}],['mobile',devices['Pixel 7']]]) {
     const context = await browser.newContext({...options, recordVideo:{dir:output,size:profile==='desktop'?{width:1280,height:800}:{width:390,height:844}}});
     const page = await context.newPage();

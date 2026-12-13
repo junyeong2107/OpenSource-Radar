@@ -20,6 +20,7 @@ for (const [path, file, type] of [
   ["/phase64-archive.js", "phase64-archive.js", "text/javascript; charset=utf-8"],
   ["/phase64-pages.css", "phase64-pages.css", "text/css; charset=utf-8"],
   ["/phase64-home.js", "phase64-home.js", "text/javascript; charset=utf-8"],
+  ["/phase64-entry.js", "phase64-entry.js", "text/javascript; charset=utf-8"],
   ["/phase64-scenes.js", "phase64-scenes.js", "text/javascript; charset=utf-8"],
   ["/phase64-navigation.js", "phase64-navigation.js", "text/javascript; charset=utf-8"],
   ["/phase64-scenes.css", "phase64-scenes.css", "text/css; charset=utf-8"],
@@ -39,7 +40,8 @@ for (const [path, file, type] of [
   const content = await readFile(new URL("./public/" + file, import.meta.url), "utf8");
   let markup = type.startsWith("text/html") ? content.replace("<!-- workspace-rail -->", workspaceRail) : content;
   if (path === "/") {
-    markup = markup.replace('data-scene="page"', 'data-scene="intro"')
+    markup = markup.replace("</head>", '<script src="/phase64-entry.js"></script>\n</head>')
+      .replace('data-scene="page"', 'data-scene="intro"')
       .replace('<header class="front-top" hidden>', '<header class="front-top">')
       .replace('class="phase64-intro" tabindex="-1" hidden', 'class="phase64-intro" tabindex="-1"')
       .replace('<div class="layout front-app">', '<div class="layout front-app" hidden>');

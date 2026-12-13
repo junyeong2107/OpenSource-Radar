@@ -10,6 +10,14 @@
   border-radius: 0;
 }
 
+/* Direct fragment visits keep the common frame visible during module loading. */
+html[data-workspace-entry] .phase64-shell > .front-app[hidden] {
+  display: grid !important;
+}
+html[data-workspace-entry] .phase64-shell > :is(.front-top,.phase64-intro) {
+  display: none;
+}
+
 .phase64-shell .front-view {
   width: 100%;
   min-height: 0;
