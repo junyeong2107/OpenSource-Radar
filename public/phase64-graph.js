@@ -275,6 +275,9 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
   const add = (target,event,handler,options={})=>target.addEventListener(event, handler, {...options,signal:listeners.signal});
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let view, width, height, fittedScale=1, scale=1, x=0, y=0, resizeFrame=0, inView=true, pan=Boolean(viewState?.pan), drag;
+  let overview=Boolean(viewState?.overview);
+  const content=viewport.closest(".front-content");
+  const map=root.closest(".research-map") ?? panel;
   const panButton=panel.querySelector('[data-graph-command="pan"]');
   function updatePan() {
     panButton.setAttribute("aria-pressed",String(pan));
@@ -295,13 +298,25 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     }
   }
 
-  function fit(resetScale = false) {
+  function fit(showOverview = false, reveal = false) {
     if (!view) return;
+    overview=showOverview;
+    const naturalHeight=view.stacked?view.height:Math.max(372,view.height+38);
+    height=naturalHeight;
+    if (overview) {
+      const controlsHeight=viewport.getBoundingClientRect().top-map.getBoundingClientRect().top;
+      const visibleHeight=(content?.clientHeight || window.innerHeight)-controlsHeight-16;
+      height=Math.min(naturalHeight,Math.max(222,visibleHeight));
+    }
+    viewport.style.height=`${height+viewport.offsetHeight-viewport.clientHeight}px`;
     fittedScale = Math.min(width/view.width, height/view.height, 1);
-    scale = resetScale ? 1 : fittedScale;
+    scale = overview ? fittedScale : 1;
     x=(width-view.width*scale)/2;
     y=(height-view.height*scale)/2;
     applyTransform();
+    if (reveal && content && viewport.getBoundingClientRect().bottom>content.getBoundingClientRect().bottom) {
+      map.scrollIntoView({block:"start"});
+    }
   }
 
   function zoom(factor, anchorX=width/2, anchorY=height/2) {
@@ -328,9 +343,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     const occupied=[...view.positions.values(), ...view.chapters.map(({x,y,w})=>({x,y,w,h:chapterHeading-5}))];
     const lines=edges.map((edge,index)=>route(view,edge.from,edge.to,index,parallels.get(edge)));
     const labels=lines.map((line,index)=>line&&placeLabel(line,boxes[index],view,occupied));
-    height=view.stacked?view.height:Math.max(372,view.height+38);
     viewport.dataset.graphLayout=view.stacked?"vertical":"horizontal";
-    viewport.style.height=`${height+viewport.offsetHeight-viewport.clientHeight}px`;
     world.style.width=`${view.width}px`;
     world.style.height=`${view.height}px`;
     svg.setAttribute("viewBox",`0 0 ${view.width} ${view.height}`);
@@ -362,7 +375,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
         port.setAttribute("cx",String(portX));port.setAttribute("cy",String(portY));
       }
     });
-    fit();
+    fit(overview);
     if (viewState?.width===width) {
       ({x,y,scale}=viewState);
       applyTransform();
@@ -408,7 +421,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
       if (key==="pan") {
         pan=!pan;
         updatePan();
-      } else if (key==="fit" || key==="reset") fit(key==="reset");
+      } else if (key==="fit" || key==="reset") fit(key==="fit",key==="fit");
       else zoom(key==="zoom-in"?1.2:1/1.2);
       return;
     }
@@ -421,7 +434,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
     }
     if (event.target!==viewport) return;
     if (["+","=","-"].includes(event.key)) zoom(event.key==="-"?1/1.18:1.18);
-    else if (event.key==="Home") fit();
+    else if (event.key==="Home") fit(true);
     else if (pan && event.key.startsWith("Arrow")) {
       x+=event.key==="ArrowLeft"?28:event.key==="ArrowRight"?-28:0;
       y+=event.key==="ArrowUp"?28:event.key==="ArrowDown"?-28:0;
@@ -470,7 +483,7 @@ export function renderGraph(root, model, onSelect, initialSelection, viewState) 
 
   return {
     clearSelection:()=>select(),
-    snapshot:()=>({x,y,scale,width,pan}),
+    snapshot:()=>({x,y,scale,width,pan,overview}),
     dispose(){
       listeners.abort();resize.disconnect();visibility.disconnect();
       if (resizeFrame) cancelAnimationFrame(resizeFrame);

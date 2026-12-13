@@ -236,7 +236,13 @@ async function verifyGraphs(page, profile) {
   await pan.click();
   assert.equal(await pan.getAttribute('aria-pressed'),'false');
   await page.getByRole('button',{name:'전체 보기',exact:true}).click();
-  assert.equal(await page.locator('.graph-zoom').innerText(),initialZoom);
+  const overviewZoom=parseInt(await page.locator('.graph-zoom').innerText(),10);
+  if (profile==='mobile') assert.ok(overviewZoom<parseInt(initialZoom,10),'Mobile overview fits the tall graph in a single view');
+  const overviewFits=await world.evaluate(element=>{
+    const graph=element.getBoundingClientRect(), canvas=element.parentElement.getBoundingClientRect();
+    return graph.left>=canvas.left-2&&graph.top>=canvas.top-2&&graph.right<=canvas.right+2&&graph.bottom<=canvas.bottom+2;
+  });
+  assert.ok(overviewFits,'Overview fits the full graph inside the canvas');
   await page.getByRole('button',{name:'100% 중앙 정렬',exact:true}).click();
   assert.equal(await page.locator('.graph-zoom').innerText(),'100%');
   const search=page.locator('.research-filters input[name=query]');
