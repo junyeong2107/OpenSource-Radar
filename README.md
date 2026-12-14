@@ -10,11 +10,10 @@ GitHub에서 발견한 오픈소스, 기술 분석, 프로젝트 간 결합 가�
 
 | 구분 | 상태 |
 | --- | --- |
-| 운영 | Sites 버전 10 · 코드 기준 [`5b388e8`](https://github.com/junyeong2107/OpenSource-Radar/commit/5b388e8) |
-| 개발 | Phase 06.9.7.1 페이지 처리 안정화 완료 · 코드 기준 [`f54d4f0`](https://github.com/junyeong2107/OpenSource-Radar/commit/f54d4f0) |
-| 검증 | [Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/49113966705) (코드 기준 커밋) |
-| 운영 배포 | Phase 06.9.7.2 검수에서 최신 운영 백업을 확보하지 못해 보류 |
-| 다음 작업 | 소유자가 내려받은 최신 운영 백업을 격리 환경에서 복구 검증한 뒤 배포 재개 |
+| 운영 | Sites 버전 11 · 코드 기준 [`5b1cc27`](https://github.com/junyeong2107/OpenSource-Radar/commit/5b1cc27) |
+| 개발 | Phase 06.9.8.2 운영 백업의 격리 복구 검증과 운영 배포 완료 |
+| 검증 | [Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/49221417480) 및 운영 공개 경로, 기존 MCP 읽기 확인 |
+| 운영 배포 | 기존 사이트와 D1에 공통 UI, 보관함 전체 검색, 커서 페이지 이동 및 소유자 DB 관리 적용 |
 
 [공개 개발 Preview](https://phase-06-4-review-opensource-radar-design-review.junyeong2107-radar-review.workers.dev/)는 운영과 분리된 예시 자료 환경입니다. 개발 기능은 운영에 반영된 기능과 구분합니다. [상세 변경 이력](CHANGELOG.md)
 
@@ -81,7 +80,7 @@ npm test
 
 ## 문제 해결과 현재 상태
 
-소유자는 **DB 관리**에서 테이블별 행 수와 마지막 저장 시각을 확인하고 전체 백업을 내려받을 수 있습니다. 이 관리 화면은 개발 브랜치 기준입니다.
+소유자는 **DB 관리**에서 테이블별 행 수와 마지막 저장 시각을 확인하고 전체 백업을 내려받을 수 있습니다.
 
 백업 파일은 비공개로 보관하세요. 프로젝트에서 `npm run build`를 실행한 뒤 `npm run verify:backup -- "백업 파일 경로"`로 검증할 수 있습니다. 도구는 메모리 내 SQLite에만 복구하고 SHA-256, SQLite 무결성과 외래 키, 테이블별 복구 건수와 원본 일치 여부를 출력합니다.
 
@@ -93,7 +92,7 @@ npm test
 | 개인 운영 자료 보호 | 공개 연구 자료와 관리 기능을 분리하고 관리자 API의 비로그인 접근을 차단합니다. 검토 대상 기존 보고서는 원본 JSON의 SHA-256과 공개 범위를 검증하며, 신규 보고서에는 운영 정보 및 자격 증명 검사 규칙을 적용합니다. |
 | 목록 응답 크기 | 보고서 본문을 상세 요청으로 옮기고, 화면이 한 번 읽은 상태를 메모리에 보관합니다. 개선율과 처리량의 실측값은 아직 없습니다. |
 
-운영 환경은 Sites 버전 10과 D1에 연결되어 있습니다. 기존 MCP 연결의 읽기 응답을 확인했습니다. 수집은 외부 Work 조사 작업이 담당합니다. 최신 운영 백업의 원문을 확보하여 격리 복구를 검증한 뒤 운영 배포를 재개할 수 있습니다.
+운영 환경은 Sites 버전 11과 기존 D1에 연결되어 있습니다. 운영 백업 13개 테이블의 격리 복구에서 SHA-256과 원본 일치 여부를 확인했습니다. 기존 MCP 연결의 읽기 응답과 배포 전후 데이터 건수도 확인했습니다. 수집은 외부 Work 조사 작업이 담당합니다.
 
 | 개발 문서 | 내용 |
 | --- | --- |
