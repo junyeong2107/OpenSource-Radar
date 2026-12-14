@@ -6,15 +6,15 @@ GitHub에서 발견한 오픈소스, 기술 분석, 프로젝트 간 결합 가�
 
 [OpenSource Radar 운영 사이트](https://opensource-radar.fantasticdogwood33.chatgpt.site) · 공개 연구 자료는 로그인 없이 열람할 수 있으며, 관리·저장·백업은 인증된 소유자만 사용할 수 있습니다.
 
-## 현재 개발 상태 · 2026-12-13
+## 현재 개발 상태 · 2026-12-14
 
 | 구분 | 상태 |
 | --- | --- |
 | 운영 | Sites 버전 10 · 코드 기준 [`5b388e8`](https://github.com/junyeong2107/OpenSource-Radar/commit/5b388e8) |
-| 개발 | Phase 06.9.6 구현 완료 · 코드 기준 [`c62c56d`](https://github.com/junyeong2107/OpenSource-Radar/commit/c62c56d) |
-| 검증 | [Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/49069030641) (코드 기준 커밋) |
-| 운영 배포 | Phase 06.9.7 통합 검수 중 발견한 페이지 일관성 문제로 보류 |
-| 다음 작업 | Phase 06.9.7.1 — 동시 저장 환경에서 검색 페이지 처리 안정화 |
+| 개발 | Phase 06.9.7.1 페이지 처리 안정화 완료 · 코드 기준 [`f54d4f0`](https://github.com/junyeong2107/OpenSource-Radar/commit/f54d4f0) |
+| 검증 | [Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/49113966705) (코드 기준 커밋) |
+| 운영 배포 | Phase 06.9.7.2 검수에서 최신 운영 백업을 확보하지 못해 보류 |
+| 다음 작업 | 소유자가 내려받은 최신 운영 백업을 격리 환경에서 복구 검증한 뒤 배포 재개 |
 
 [공개 개발 Preview](https://phase-06-4-review-opensource-radar-design-review.junyeong2107-radar-review.workers.dev/)는 운영과 분리된 예시 자료 환경입니다. 개발 기능은 운영에 반영된 기능과 구분합니다. [상세 변경 이력](CHANGELOG.md)
 
@@ -77,7 +77,7 @@ npm test
 
 빌드는 `dist/server/index.js`를 만듭니다. 테스트는 임시 SQLite에 [마이그레이션](drizzle/0000_radar.sql)을 적용하고 Worker에 요청을 보냅니다. 별도 환경에 배포하려면 자신의 Sites 프로젝트, D1 바인딩 및 비공개 접근 정책이 필요합니다. [.openai/hosting.json](.openai/hosting.json)의 프로젝트 값은 새 환경에서 교체할 자리입니다.
 
-초기 검증 이후 테스트 범위를 확대했습니다. 최신 개발 코드의 Test·Review·Preview는 통과했으며, 격리 DB에서 보고서와 아이디어 각각 29건을 검색하여 12·12·5건의 페이지를 검증했습니다. 브라우저 화면 전환, 검색 복원, 공개 정보 보호도 테스트합니다. 단, 조회 중 신규 저장으로 페이지 경계가 이동하는 문제는 통합 검수에서 발견되어 배포 전 해결해야 합니다. [테스트 범위](docs/testing/README.md)
+격리 DB에서 검색 도중 자료를 추가하고, 보고서와 아이디어 각각 29건의 ID를 12·12·5건의 페이지로 대조했습니다. 정렬 시각과 고유 ID를 사용하는 커서로 중복과 누락을 해결했습니다. 기존 아이디어가 수정되면 검색 갱신을 안내합니다. 브라우저 화면 전환, 검색 복원, 공개 정보 보호도 테스트합니다. [테스트 범위](docs/testing/README.md)
 
 ## 문제 해결과 현재 상태
 
@@ -89,7 +89,7 @@ npm test
 | 개인 운영 자료 보호 | 공개 연구 자료와 관리 기능을 분리하고 관리자 API의 비로그인 접근을 차단합니다. 검토 대상 기존 보고서는 원본 JSON의 SHA-256과 공개 범위를 검증하며, 신규 보고서에는 운영 정보 및 자격 증명 검사 규칙을 적용합니다. |
 | 목록 응답 크기 | 보고서 본문을 상세 요청으로 옮기고, 화면이 한 번 읽은 상태를 메모리에 보관합니다. 개선율과 처리량의 실측값은 아직 없습니다. |
 
-운영 환경은 Sites 버전 10과 D1에 연결되어 있습니다. 자동 게시 재개와 후속 신규 공개 보고서 조회는 확인했으나 장기 연속성은 계속 검증할 대상입니다. 자체 GitHub API 수집기나 예약 실행기는 소스에 없으며, 외부 Work 조사 작업이 수집을 담당합니다. 개발 Preview의 전체 보관함 검색은 구현됐지만 동시 저장 중 페이지 일관성 결함 때문에 운영 배포를 보류했습니다.
+운영 환경은 Sites 버전 10과 D1에 연결되어 있습니다. 기존 MCP 연결의 읽기 응답을 확인했습니다. 수집은 외부 Work 조사 작업이 담당합니다. 최신 운영 백업의 원문을 확보하여 격리 복구를 검증한 뒤 운영 배포를 재개할 수 있습니다.
 
 | 개발 문서 | 내용 |
 | --- | --- |
