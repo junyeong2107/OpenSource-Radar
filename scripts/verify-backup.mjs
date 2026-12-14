@@ -1,5 +1,7 @@
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
+import {resolve} from "node:path";
+import {pathToFileURL} from "node:url";
 import {isDeepStrictEqual} from "node:util";
 import {DatabaseSync} from "node:sqlite";
 import {backup,restore} from "../dist/server/index.js";
@@ -28,13 +30,12 @@ function sqliteBinding(database) {
   }};
 }
 
-async function verify(path) {
-  let original, bytes;
+export async function verifyBackup(bytes) {
+  let original;
   try {
-    bytes=readFileSync(path);
     original=JSON.parse(bytes.toString("utf8").replace(/^\uFEFF/,""));
   }
-  catch { throw new Error("백업 파일을 읽을 수 없거나 JSON 형식이 올바르지 않습니다."); }
+  catch { throw new Error("백업 JSON 형식이 올바르지 않습니다."); }
   const database=new DatabaseSync(":memory:",{enableForeignKeyConstraints:true});
   try {
     database.exec(readFileSync(new URL("../drizzle/0000_radar.sql",import.meta.url),"utf8"));
@@ -58,16 +59,18 @@ async function verify(path) {
   } finally { database.close(); }
 }
 
-if (process.argv.length!==3) {
-  console.error('사용법: npm run verify:backup -- "백업.json"');
-  process.exitCode=1;
-} else {
-  try {
-    const result=await verify(process.argv[2]);
-    console.log(JSON.stringify(result,null,2));
-    if (!result.verified) process.exitCode=1;
-  } catch(error) {
-    console.error(error.message);
+if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv.length!==3) {
+    console.error('사용법: npm run verify:backup -- "백업.json"');
     process.exitCode=1;
+  } else {
+    try {
+      const result=await verifyBackup(readFileSync(process.argv[2]));
+      console.log(JSON.stringify(result,null,2));
+      if (!result.verified) process.exitCode=1;
+    } catch(error) {
+      console.error(error.code ? "백업 파일을 읽거나 검증 도구를 실행하지 못했습니다." : error.message);
+      process.exitCode=1;
+    }
   }
 }

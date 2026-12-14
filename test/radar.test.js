@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFile,spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -556,12 +557,39 @@ test("DB 관리 집계와 전체 백업의 격리 복구를 원문과 대조한�
   assert.equal(checked.foreignKeysOk,true);
   assert.deepEqual(checked.tables.find(row=>row.name==="reports"),{name:"reports",expected:1,restored:1,matches:true});
   assert.doesNotMatch(good.stdout,/끝 표시|qa-report/);
+  const historyScript=fileURLToPath(new URL("../scripts/backup-history.mjs",import.meta.url));
+  const historyEnv={...process.env,RADAR_BACKUP_HISTORY_DIR:join(dir,"history")};
+  const history=(...args)=>spawnSync(process.execPath,[historyScript,...args],{env:historyEnv,encoding:"utf8"});
+  const unverified=history("--register",file);
+  assert.equal(unverified.status,0,unverified.stderr);
+  assert.equal(JSON.parse(unverified.stdout).status,"unverified");
+  const execute=promisify(execFile);
+  const duplicate=await Promise.all([1,2].map(()=>execute(process.execPath,[historyScript,file],{env:historyEnv})));
+  for (const result of duplicate) {
+    const recorded=JSON.parse(result.stdout);
+    assert.equal(recorded.status,"verified");
+    assert.equal(recorded.fileSha256,checked.fileSha256);
+    assert.equal(recorded.dataChecksum,backup.data.checksum);
+    assert.deepEqual(recorded.verification.tables,checked.tables);
+  }
+  assert.equal(JSON.parse(history("--register",file).stdout).status,"verified");
+  assert.equal(JSON.parse(history().stdout).length,1);
   backup.data.tables.reports[0].data=backup.data.tables.reports[0].data.replace("끝 표시","변조됨");
   writeFileSync(file,JSON.stringify(backup.data));
   const bad=verify();
   assert.equal(bad.status,1);
   assert.match(bad.stderr,/무결성/);
   assert.doesNotMatch(bad.stderr,/변조됨/);
+  const invalid=history(file);
+  assert.equal(invalid.status,1);
+  assert.equal(JSON.parse(invalid.stdout).status,"invalid");
+  const missing=history(join(dir,"missing.json"));
+  assert.equal(missing.status,1);
+  assert.equal(JSON.parse(missing.stdout).status,"failed");
+  const listed=history();
+  assert.equal(listed.status,0,listed.stderr);
+  assert.deepEqual(JSON.parse(listed.stdout).map(row=>row.status).sort(),["failed","invalid","verified"]);
+  assert.doesNotMatch(listed.stdout,/끝 표시|변조됨|qa-report|missing\.json/);
 });
 
 test("연구 흐름은 기록한 방향을 반환하고 공개 보관함의 공통 틀을 유지", async t => {

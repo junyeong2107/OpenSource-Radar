@@ -84,6 +84,16 @@ npm test
 
 백업 파일은 비공개로 보관하세요. 프로젝트에서 `npm run build`를 실행한 뒤 `npm run verify:backup -- "백업 파일 경로"`로 검증할 수 있습니다. 도구는 메모리 내 SQLite에만 복구하고 SHA-256, SQLite 무결성과 외래 키, 테이블별 복구 건수와 원본 일치 여부를 출력합니다.
 
+### 소유자 로컬 백업 이력
+
+- `npm run backup:history -- "백업 파일 경로"`로 검증 결과를 기록합니다. 같은 파일을 반복 실행해도 파일 SHA-256별로 한 건을 유지합니다.
+- `npm run backup:history -- --register "백업 파일 경로"`는 파일을 검증 전 상태로 등록합니다. `npm run backup:history`는 기록을 조회합니다.
+- 이력에는 파일 크기, 파일 SHA-256, 백업 내부 체크섬, 생성·검사 시각, 검증 시 테이블별 건수가 포함됩니다. 상태는 검증 완료(`verified`), 검증 전(`unverified`), 무결성 실패(`invalid`), 실행 실패(`failed`)로 구분합니다.
+
+이력 SQLite는 Windows의 사용자별 `%LOCALAPPDATA%/OpenSourceRadar/backup-history`에 저장됩니다. 그 외 환경에서는 `~/.local/state/OpenSourceRadar/backup-history`를 사용합니다. 원본 JSON은 이력 DB에 복사되지 않으므로, 소유자만 접근할 수 있는 폴더에 별도로 보관하세요.
+
+현재 공개 Sites의 백업 API는 로그인한 소유자의 방문자 신원을 요구합니다. Sites 서비스 접근 토큰에는 방문자 신원이 없으며, 운영 사이트에는 백업 파일을 보관할 전용 저장소가 연결되어 있지 않습니다. 이번 단계에서는 소유자 다운로드와 로컬 이력 관리를 사용합니다.
+
 | 문제 | 구현과 확인 사항 |
 | --- | --- |
 | 재시도나 동시 갱신 시 중복 저장 | 요청 ID와 본문 해시, D1 일괄 실행, 저장 버전 확인으로 보호합니다. 충돌이 발생하면 제한된 횟수로 다시 검사합니다. |

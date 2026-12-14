@@ -260,7 +260,9 @@ function databasePage() {
     ${panel("격리 복구 검증",`<p>백업에는 비공개 자료가 포함됩니다. 내려받은 원본 JSON을 로컬에서 검증하세요.</p>
     <pre class="prose">npm run build
 npm run verify:backup -- "opensource-radar-backup.json"</pre>
-    <p class="muted">임시 SQLite에서 SHA-256, 테이블별 복구 건수, 원본 일치 여부를 확인합니다.</p>`)}</div>`;
+    <p class="muted">임시 SQLite에서 SHA-256, 테이블별 복구 건수, 원본 일치 여부를 확인합니다.</p>
+    <p>검증 결과를 이력에 남기려면 소유자 컴퓨터에서 아래 명령을 실행하세요.</p>
+    <pre class="prose">npm run backup:history -- "opensource-radar-backup.json"</pre>`)}</div>`;
 }
 function displayValue(k,v) {
   if(v===undefined||v===null||v==="")return "—";
