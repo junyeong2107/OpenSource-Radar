@@ -11,7 +11,7 @@ GitHub에서 발견한 오픈소스, 기술 분석, 프로젝트 간 결합 가�
 | 구분 | 상태 |
 | --- | --- |
 | 운영 | Sites 버전 11 · 코드 기준 [`5b1cc27`](https://github.com/junyeong2107/OpenSource-Radar/commit/5b1cc27) |
-| 개발 | Phase 06.9.8.2 운영 백업의 격리 복구 검증과 운영 배포 완료 |
+| 개발 | Phase 07 인수 검토 및 Work 연동 계약 검증. [운영 상태와 후속 범위](docs/automation/README.md) |
 | 검증 | [Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/49221417480) 및 운영 공개 경로, 기존 MCP 읽기 확인 |
 | 운영 배포 | 기존 사이트와 D1에 공통 UI, 보관함 전체 검색, 커서 페이지 이동 및 소유자 DB 관리 적용 |
 

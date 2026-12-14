@@ -162,6 +162,55 @@ test("성장률은 지표별 최신 시각과 비교 기간에 가까운 관측�
   assert.deepEqual(data.baselines[30][id], {project_id:id, stars:3, forks:1});
   assert.equal(data.baselines[1][staleId].stars, null);
 });
+
+test("Work 연동 계약 예시와 실행 기록 저장 실패의 원자성 및 복구",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  async function tool(name,args={}) {
+    const {res,data}=await call(db,"/mcp",{jsonrpc:"2.0",id:7,method:"tools/call",params:{name,arguments:args}});
+    assert.equal(res.status,200);
+    const {isError,content}=data.result;
+    return {isError,value:JSON.parse(content[0].text)};
+  }
+  const doc=readFileSync(new URL("../INTEGRATION.md",import.meta.url),"utf8");
+  const example=JSON.parse(doc.match(/```json\s*([\s\S]*?)```/)[1]);
+  const limit=Number(doc.match(/`dataStatus`는 (\d+)/)[1]);
+  assert.match((await call(db,"/integration.md")).data,new RegExp("`dataStatus`는 "+limit));
+  const run={...example.runs[0],publication:"posted",reportIds:[example.reports[0].id]};
+  const invalid={...run,dataStatus:"가".repeat(limit+1)};
+  const rejected=await tool("radar_write",{...example,runs:[invalid]});
+  assert.equal(rejected.isError,true);
+  assert.equal(rejected.value.status,400);
+  assert.match(rejected.value.error,/데이터 갱신 상태/);
+  const empty=(await tool("radar_status")).value;
+  assert.equal(empty.reports,0);
+  assert.equal(empty.lastRun,null);
+  assert.equal(empty.updatedAt,null);
+  assert.equal((await call(db,"/api/backup")).data.tables.writes.length,0);
+
+  const reportOnly={...example,requestId:"qa-work-report",runs:[]};
+  assert.equal((await tool("radar_write",reportOnly)).value.counts.reports,1);
+  const partial=await tool("radar_write",{schemaVersion:1,requestId:"qa-work-rejected-log",runs:[invalid]});
+  assert.equal(partial.isError,true);
+  assert.equal(partial.value.status,400);
+  const midway=(await tool("radar_status")).value;
+  assert.equal(midway.reports,1);
+  assert.ok(midway.updatedAt);
+  assert.equal(midway.lastRun,null);
+  assert.equal((await call(db,"/api/reports/"+run.reportIds[0],undefined,null)).res.status,200);
+
+  const repair={schemaVersion:1,requestId:"qa-work-log",runs:[{...run,dataStatus:"가".repeat(limit)}]};
+  assert.equal((await tool("radar_write",repair)).value.counts.runs,1);
+  assert.deepEqual((await tool("radar_write",repair)).value,{requestId:repair.requestId,repeated:true});
+  const status=(await tool("radar_status")).value;
+  assert.equal(status.reports,1);
+  assert.equal(status.lastRun.id,run.id);
+  assert.deepEqual(status.lastRun.reportIds,run.reportIds);
+  assert.equal((await tool("radar_write",{...repair,runs:[{...run,dataStatus:"변경"}]})).value.status,409);
+  assert.equal((await tool("radar_write",{...repair,requestId:"qa-work-new-request",runs:[{...run,dataStatus:"변경"}]})).value.status,409);
+  assert.equal((await call(db,"/api/runs",undefined,null)).res.status,403);
+  assert.equal((await call(db,"/api/backup")).data.tables.runs.length,1);
+});
 test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초기 복구와 MCP",async t=>{
   const dir=mkdtempSync(join(tmpdir(),"radar-test-"));
   let db, restored;

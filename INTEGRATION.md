@@ -4,32 +4,49 @@
 
 사이트 주소와 프로젝트·보고서의 고유 주소는 같은 Site에서 유지합니다. 배포 파일과 Cloudflare D1 데이터베이스는 분리되어 있습니다. 사이트를 계속 갱신할 때 기존 Site와 D1 바인딩 DB를 사용합니다. GitHub 저장소를 수집하거나 감시하는 예약 작업은 별도로 연결합니다.
 
-공개 방문자는 프로젝트와 게시된 보고서를 읽을 수 있습니다. 관리자와 자동화는 사이트 소유자의 ChatGPT 인증으로 권한을 확인합니다. Work 자동화에서는 기존 Site 앱의 radar_write와 radar_status를 사용합니다. HTTP 관리 API는 소유자로 인증된 세션이 필요합니다. 소유자 식별에 쓰이는 RADAR_OWNER_EMAIL은 Sites 비밀값에 보관합니다.
+공개 방문자는 프로젝트와 게시된 보고서를 읽을 수 있습니다. 관리자와 자동화는 사이트 소유자의 ChatGPT 인증으로 권한을 확인합니다. Work 자동화에서는 기존 Site 앱의 `radar_write`와 `radar_status`를 사용합니다. HTTP 관리 API는 소유자로 인증된 세션이 필요합니다. 소유자 식별에 쓰이는 RADAR_OWNER_EMAIL은 Sites 비밀값에 보관합니다.
+
+Work 02번은 소유자 인증으로 운영 사이트의 `/integration.md`를 읽고, 실제 배포된 계약으로 저장합니다. GitHub 개발 브랜치는 다음 릴리스의 계약을 검증하는 곳입니다. `main`에 반영됐더라도 배포 버전이 일치하는지 확인한 뒤 적용합니다. [운영과 개발 상태](https://github.com/junyeong2107/OpenSource-Radar/blob/phase-06.4-frontend-rebuild/docs/automation/README.md)
 
 ## 쓰기 요청
 
 - POST /api/write에 Content-Type: application/json으로 전송하거나 radar_write에 같은 JSON 객체를 전달합니다.
-- schemaVersion은 1입니다. requestId는 최대 100자의 영문·숫자·점·밑줄·하이픈·콜론입니다. 같은 요청을 다시 시도할 때 완전히 같은 입력과 requestId를 전달합니다. 같은 ID에 다른 입력은 409입니다.
-- 한 요청에 프로젝트는 20개, 보고서는 10개, 아이디어·관계·실행 기록은 각 25개까지 받습니다. 요청 전체는 1MB 이하이며, 내부 쓰기 문이 많은 요청은 분할합니다. 관련 프로젝트는 먼저 저장하거나 같은 요청의 projects에 둡니다. 유효성 검사 또는 제약 오류가 생기면 요청 전체가 적용되지 않습니다.
+- `schemaVersion`은 1입니다. 모든 식별자는 처음에 영문 또는 숫자가 오며 뒤에 영문·숫자·점·밑줄·하이픈·콜론을 사용할 수 있습니다. 최대 길이는 100입니다. 전송 결과가 불확실할 때 최초 입력과 같은 `requestId`를 재사용합니다. 이미 저장된 요청 ID에 다른 입력을 보내면 409가 발생합니다.
+- 한 요청에 프로젝트는 20개, 보고서는 10개, 아이디어·관계·실행 기록은 각 25개까지 받습니다. HTTP 전송은 UTF-8 기준 최대 1,000,000바이트이고, MCP의 경우 JSON-RPC 외피도 이 한도에 포함됩니다. 서버의 SQL 일괄 처리 한도를 넘으면 413이 발생합니다. 관련 프로젝트는 먼저 저장하거나 같은 요청의 `projects`에 둡니다. 유효성 검사 또는 제약 오류가 생기면 해당 요청 전체가 적용되지 않습니다.
 - 초기 HTML 화면에서 GitHub 프로젝트와 보고서, 연구 아이디어를 직접 등록할 수 있습니다. 한국 시각을 입력합니다. API 날짜는 ISO 8601의 Z 또는 시간대 오프셋을 포함합니다.
-- 4xx는 입력을 바로잡고, 네트워크 오류나 5xx는 같은 요청으로 재시도합니다. 저장 응답의 counts를 확인한 뒤 radar_status 또는 GET /api/status에서 갱신 상태를 확인합니다. 프로젝트·보고서 직접 주소의 식별자는 상세 결과에서 확인할 수 있습니다. 전체 상태 조회는 소유자만 가능합니다.
+- MCP 응답의 `result.isError`와 오류 본문의 `status`를 확인합니다. MCP는 입력 오류에도 HTTP 200을 반환할 수 있습니다. 성공 응답에는 `counts`가 있으며, 이미 처리한 요청의 응답은 `repeated: true`로 돌아오므로 저장 대상 ID를 재조회합니다.
 
 | 배열 | 필드 |
 | --- | --- |
 | projects | 필수 repo. 기존 프로젝트 직접 편집 시에만 선택적으로 projectId를 사용합니다. 기타 선택 githubId, category, language, license, summary, firstPublicAt, discoveredAt, observedAt, stars, forks, score, applicationScore, monetizationScore, difficulty, verification, priority, underrated, watched, sources |
 | 프로젝트 기술 분석 | technicalValue, coreTechnologies, codeStructure, algorithms, modules, libraries, performance, security, scoreReason |
 | 프로젝트 연구 | applications, combinations, monetization, competition, developmentPlan, marketDemand, differentiation, developmentCost, operatingCost, revenueModel, soloFit, businessRisk, crossDomain, algorithmReuse, featureExpansion, optimization, serviceImprovement, productRedesign, koreanMarket |
-| reports | 필수 id, type, publishedAt, title. 선택 summary, body, projects, sources |
+| reports | 필수 id, type, publishedAt, title. 선택 summary, body, projects, sources, logicalKey, revisionOf |
 | ideas | 필수 id와 새 항목의 title. 선택 type, status, body, projects. 동일 id로 상태나 내용을 수정하면 변경 이력이 남습니다. |
 | relations | 필수 from, to, title. 선택 body. 두 저장소를 서로 연결하며 같은 쌍의 수정 이력을 남깁니다. |
-| runs | 필수 id, status, at. 선택 nextAt, gapStart, gapEnd, newCount, message, dataStatus |
+| runs | 필수 id, status, at. 선택 nextAt, gapStart, gapEnd, newCount, message, dataStatus, trigger, schedulerRunId, scheduledFor, startedAt, completedAt, publication, reportIds |
 
 - repo, from, to 및 관련 projects 배열은 owner/repository 문자열입니다. repo는 대소문자를 구분하지 않습니다. githubId는 GitHub가 반환한 숫자 ID의 문자열 표현입니다. 이전·이름 변경에도 같은 상세 주소를 유지하려면 첫 등록부터 이 값을 제공하세요.
 - 프로젝트는 보내지 않은 필드를 유지합니다. firstPublicAt은 검증된 최초 공개 시각입니다. 확인되지 않은 날짜·수치에는 null을 쓰거나 필드를 생략합니다. 평가 점수와 응용·수익화 점수는 0~100입니다. stars 및 forks는 음이 아닌 정수이며 수집 시각 observedAt을 같이 전달합니다. 동일 시각의 동일 값은 중복되지 않습니다.
-- sources는 { "url": "https://…", "label": "출처 이름" } 객체 배열입니다. 연구와 본문은 일반 텍스트입니다.
+- `sources`는 최대 25개의 출처 객체 배열입니다. HTTP(S) URL은 최대 2,000, 라벨은 최대 300입니다. URL에 사용자명이나 비밀번호를 넣을 수 없습니다. 관련 프로젝트 배열은 자료당 최대 50개입니다.
+- 문자열 길이는 공백을 제거하기 전 JavaScript `String.length`(UTF-16 코드 단위)입니다. 프로젝트 기술·연구 문자열과 실행 기록 `message`는 필드당 6,000, 보고서 제목·아이디어 제목·관계 제목은 250입니다. 보고서 요약은 10,000, 본문은 75,000, 아이디어와 관계 본문은 30,000입니다. 실행 기록 **`dataStatus`는 200**입니다.
 - 보고서 종류는 daily, weekly, monthly, urgent, deep입니다. 보고서 ID와 본문은 보존되므로 보완 보고서는 새 ID로 올립니다.
 - 아이디어 종류는 application, combination, monetization, development입니다. 검토 상태는 pending, review, candidate, building, hold, excluded입니다.
 - 실행 상태는 success, error, missed, paused, resumed, waiting입니다. 수집 상태와 장애·누락은 실제 근거를 확인한 뒤 실행 기록으로 남깁니다.
+
+## 저장 실패와 부분 성공 복구
+
+1. 전송 전 운영 계약의 입력 제한과 공개 범위를 검증합니다. 가능하면 한 요청에 공개 연구 자료와 실행 기록을 함께 저장합니다. 짧은 상태는 `dataStatus`, 필요한 실행 설명은 소유자 전용 `message`에 둡니다.
+2. 유효성 오류(400), 접근 차단(403), 용량 오류(413), 관계 검증 오류(422)는 원인을 확인하고 수정합니다. 같은 선택적 필드의 값을 추측하거나 저장을 성공으로 표시하지 않습니다. 409가 명시적으로 동시 쓰기 충돌이면 동일 요청으로 제한적으로 재시도할 수 있습니다. ID 충돌이면 먼저 기존 데이터를 확인합니다.
+3. 전송 단절이나 5xx로 커밋 여부를 알 수 없으면 같은 요청 ID와 같은 입력으로 제한적으로 재시도합니다. 저장 성공은 응답과 재조회로 확인합니다. 공개 범위·인증·저장 문제가 해결되지 않으면 자동 게시를 중단하고 원인을 보고합니다.
+4. 이미 저장된 보고서의 공개 응답과 출처를 확인한 뒤, 실행 근거와 원래 회차 ID가 있는 경우에만 누락된 `runs`를 새 요청으로 보완합니다. 저장된 보고서와 아이디어는 이 복구 요청에 포함하지 않습니다. 보고서와 실행 기록은 기존 ID에 다른 내용을 덮어쓸 수 없습니다. `reportIds`는 최대 10개이며 서버는 ID 형식을 확인합니다. 존재 여부와 해당 회차와의 관계는 보완 전에 검증합니다.
+5. `radar_status.updatedAt`은 전체 쓰기의 마지막 시각입니다. `lastRun`은 `runs.at`이 가장 큰 기록이므로 과거 회차 보완은 소유자 전용 `/api/runs`에서 해당 기록을 대조합니다. 신규 자료가 0건이어도 실제로 정상 조사를 마친 회차만 0건으로 기록합니다.
+
+## 수집 구간과 공개 범위
+
+기존 매시 정각 예약을 유지합니다. 최신 탐색을 먼저 수행하고, 확인된 마지막 수집 경계 직후부터 기존 정책에 따라 회차당 최대 6시간의 누락 구간을 보완합니다. 예약 시스템이 제공한 시각과 실제 검증한 구간만 기록합니다. 검증할 수 없는 구간은 경계를 갱신하지 않고 미확인으로 남깁니다.
+
+게시물 제목·요약·본문·출처에는 공개 가능한 연구 내용만 포함합니다. 실행 로그, 저장 상태, 예약·재시도 식별자, 비공개 전략과 인증 정보는 공개 자료에 넣지 않습니다. 필요한 운영 기록은 소유자 전용 `runs`에 저장하며 인증 정보는 기록에도 남기지 않습니다. 기존 보호 대상 보고서는 해시 검증을 거친 공개 범위로만 반환됩니다.
 
 연동용 형식 예시입니다. 실제 사이트에 전송할 데이터는 검증한 조사 결과로 바꾸세요.
 
