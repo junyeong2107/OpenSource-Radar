@@ -15,7 +15,7 @@ for (let attempt = 0; attempt < 14; attempt++) {
   await wait(2500);
 }
 assert.equal(deployed, expected, 'Preview did not serve the expected commit');
-for (const path of ['/dashboard', '/operations', '/watchlist', '/api/backup', '/mcp']) {
+for (const path of ['/dashboard', '/database', '/operations', '/watchlist', '/api/database', '/api/backup', '/mcp']) {
   assert.equal((await fetch(base + path)).status, 404, path);
 }
 assert.equal((await fetch(base + '/api/write', {method:'POST'})).status, 405);

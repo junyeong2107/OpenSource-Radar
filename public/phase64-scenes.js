@@ -2,7 +2,7 @@ import {blocksNavigation, createScrollMemory, keyboardClick, routeKey, setCurren
 
 const workScenes = ["discovery", "research", "workspace"];
 const pieces = "[data-intro-piece], [data-intro-berth]";
-const pageRoutes = /^\/(?:(?:projects|reports)\/[a-zA-Z0-9._:%-]+|new|trending|underrated|dashboard|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/;
+const pageRoutes = /^\/(?:(?:projects|reports)\/[a-zA-Z0-9._:%-]+|new|trending|underrated|dashboard|database|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/;
 
 function readScene() {
   if (location.pathname !== "/") return "page";

@@ -26,7 +26,7 @@ async function assertPublic() {
   results.commit = result.headers.get('x-radar-review-commit');
   assert.match(results.commit ?? '', /^[0-9a-f]{40}$/);
   if (expected) assert.equal(results.commit, expected);
-  for (const path of ['/dashboard', '/operations', '/watchlist', '/api/backup', '/mcp']) {
+  for (const path of ['/dashboard', '/database', '/operations', '/watchlist', '/api/database', '/api/backup', '/mcp']) {
     const blocked = await fetch(base + path, {headers:{'oai-authenticated-user-email':'radar-preview-seed@example.test','oai-authenticated-user-id':'radar-preview-seed'}});
     assert.equal(blocked.status, 404, path);
   }

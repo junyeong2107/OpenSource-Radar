@@ -70,7 +70,7 @@ function reportPrivateLink(address) {
       /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\]$)/.test(url.hostname)) return true;
   if (/(?:^|\.)chatgpt\.com$/i.test(url.hostname) && /^\/(?:c|tasks)(?:\/|$)|^\/g\/[^/]+\/c(?:\/|$)/i.test(path)) return true;
   if (/(?:^|\.)chatgpt\.site$/i.test(url.hostname) &&
-      /^\/(?:dashboard|operations|watchlist|integration\.md|mcp|api\/(?:runs|status|state|backup|dashboard|write|restore))(?:\/|$)/i.test(path)) return true;
+      /^\/(?:dashboard|database|operations|watchlist|integration\.md|mcp|api\/(?:runs|status|state|backup|dashboard|database|write|restore))(?:\/|$)/i.test(path)) return true;
   return [...url.searchParams.keys()].some(key=>/^(?:token|access[_-]?token|api[_-]?key|client[_-]?secret|password|sig(?:nature)?|x-amz-(?:credential|signature|security-token))$/i.test(key));
 }
 

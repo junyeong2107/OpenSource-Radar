@@ -4,13 +4,13 @@ import {createScrollMemory, routeKey} from "/phase64-navigation.js";
 const isOwner=document.documentElement.hasAttribute("data-radar-owner");
 import { renderFolder, reportType } from "/phase64-documents.js";
 
-const ownerViews=new Set(["/dashboard","/operations","/watchlist"]);
+const ownerViews=new Set(["/dashboard","/database","/operations","/watchlist"]);
 const ownerActions=new Set(["create","new-project","edit-project","edit-evaluation","new-report","new-idea","edit-idea","new-relation","toggle-watch","idea-history","restore"]);
 
 const pages = [
   ["현황",[["/dashboard","통합 대시보드","grid"],["/new","신규 오픈소스","add"],["/trending","인기 급상승 오픈소스","trend"],["/underrated","저평가 오픈소스","diamond"]]],
   ["분석 연구",[["/technical","기술 심층 분석","code"],["/applications","오픈소스 응용 연구","branch"],["/combinations","오픈소스 결합 연구","link"],["/monetization","수익화 연구","coin"]]],
-  ["보관 및 운영",[["/ideas","개발 아이디어 보관함","box"],["/watchlist","관심 프로젝트","star"],["/reports","보고서 보관함","paper"],["/operations","자동화 운영 현황","clock"]]],
+  ["보관 및 운영",[["/ideas","개발 아이디어 보관함","box"],["/watchlist","관심 프로젝트","star"],["/reports","보고서 보관함","paper"],["/operations","자동화 운영 현황","clock"],["/database","DB 관리","box"]]],
 ];
 const icons={grid:"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",add:"M12 4v16 M4 12h16",trend:"m3 17 6-6 4 4 8-9 M15 6h6v6",diamond:"m12 2 9 10-9 10L3 12Z",code:"m8 6-6 6 6 6m8-12 6 6-6 6",branch:"M6 4v16m12-14v4a4 4 0 0 1-4 4H6",link:"m9 15 6-6m-5-2 2-2a4 4 0 0 1 6 6l-2 2m-2 4-2 2a4 4 0 0 1-6-6l2-2",coin:"M12 2v20m5-16H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7",box:"M3 8h18v13H3z M3 8l3-5h12l3 5m-11 4h4",star:"m12 3 2.7 5.9 6.3.8-4.6 4.5 1 6.3-5.4-3-5.4 3 1-6.3L3 9.7l6.3-.8Z",paper:"M5 3h10l4 4v14H5z M8 12h8m-8 4h8",clock:"M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm0 4v5l4 2"};
 const reportLabels={daily:"일간",weekly:"주간",monthly:"월간",urgent:"긴급",deep:"심층 기술 분석"};
@@ -248,6 +248,20 @@ function operations() {
     <p>한도를 넘거나 복구가 거부되면 파일을 수정하거나 나누지 말고 원본을 보관한 뒤 관리자에게 별도 복구를 요청하세요.</p>`)}
     </div>${panel("오류·누락·중단 및 재개",rows(data.issues.items)+pagination(data.issues,"issuePage"))}${panel("전체 실행 기록",rows(data.runs.items)+pagination(data.runs))}</div>`;
 }
+function databasePage() {
+  const {checkedAt,lastWriteAt,version,tables}=data;
+  const rows=tables.map(({name,count})=>`<tr><th scope="row"><code>${esc(name)}</code></th><td>${decimal(count)}</td><td>${count ? "자료 있음" : "비어 있음"}</td></tr>`).join("");
+  return header("DB 관리","운영 저장 상태를 확인하고 전체 백업을 내려받습니다.",
+    '<a class="button" href="/api/backup" download>전체 백업 다운로드</a>')+
+    `<div class="stack">${panel("저장 상태",keyValue([
+      ["연결","D1 · DB"],["저장 버전",decimal(version)],["마지막 저장",time(lastWriteAt)],["조회 시각",time(checkedAt)],
+    ]))}
+    ${panel("백업 대상 테이블",`<div class="table-scroll"><table><thead><tr><th scope="col">테이블</th><th scope="col">행 수</th><th scope="col">저장 상태</th></tr></thead><tbody>${rows}</tbody></table></div>`)}
+    ${panel("격리 복구 검증",`<p>백업에는 비공개 자료가 포함됩니다. 내려받은 원본 JSON을 로컬에서 검증하세요.</p>
+    <pre class="prose">npm run build
+npm run verify:backup -- "opensource-radar-backup.json"</pre>
+    <p class="muted">임시 SQLite에서 SHA-256, 테이블별 복구 건수, 원본 일치 여부를 확인합니다.</p>`)}</div>`;
+}
 function displayValue(k,v) {
   if(v===undefined||v===null||v==="")return "—";
   if(k.endsWith("At"))return time(v);
@@ -359,6 +373,9 @@ async function route({refresh=false, scrollTop=scrollMemory.read(routeKey()), pr
     } else if(path==="/operations") {
       next=await api("/api/runs"+toQuery(params));
       render=operations;
+    } else if(path==="/database") {
+      next=await api("/api/database");
+      render=databasePage;
     } else {
       const reportParams=new URLSearchParams(params);
       reportParams.set("view","search");

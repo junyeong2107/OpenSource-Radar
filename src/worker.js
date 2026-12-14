@@ -453,7 +453,19 @@ async function backup(db) {
   const data = Object.fromEntries(Object.keys(tables).map((t,i) => [t,sets[i].results]));
   return {format:"opensource-radar-backup",schemaVersion:1,createdAt:new Date().toISOString(),tables:data,checksum:await hash(data)};
 }
-async function restore(db, bundle) {
+async function databaseOverview(db) {
+  const names=Object.keys(tables);
+  const results=await db.batch([
+    ...names.map(name=>db.prepare("SELECT count(*) AS count FROM "+name)),
+    db.prepare("SELECT version FROM radar_state WHERE id=1"),
+    db.prepare("SELECT max(at) AS at FROM writes"),
+  ]);
+  const state=results[names.length].results[0];
+  return {checkedAt:new Date().toISOString(),version:state?.version??null,
+    lastWriteAt:results[names.length+1].results[0].at,
+    tables:names.map((name,i)=>({name,count:results[i].results[0].count}))};
+}
+async function restore(db, bundle, {local=false}={}) {
   if (bundle?.format !== "opensource-radar-backup" || bundle.schemaVersion !== 1 || !object(bundle.tables)
     || Object.keys(bundle.tables).length !== Object.keys(tables).length) fail("지원하는 백업 파일을 선택해 주세요.");
   if (bundle.checksum !== await hash(bundle.tables)) fail("백업의 무결성 확인에 실패했습니다.");
@@ -467,7 +479,7 @@ async function restore(db, bundle) {
       statements.push(db.prepare("INSERT INTO " + table + "(" + cols.join(",") + ") SELECT " + values.join(",") + " FROM json_each(?)").bind(JSON.stringify(chunk)));
       chunk = []; bytes = 2;
     };
-    for (const row of list(bundle.tables[table],"백업의 " + table,50000)) {
+    for (const row of list(bundle.tables[table],"백업의 " + table,local?Number.MAX_SAFE_INTEGER:50000)) {
       if (!object(row) || Object.keys(row).length !== cols.length || !cols.every(col => own(row,col))) fail("백업 행의 형식이 올바르지 않습니다.");
       const values = cols.map(col => row[col]);
       if (!values.every(v => v === null || typeof v === "string" || Number.isSafeInteger(v))) fail("백업 값의 형식이 올바르지 않습니다.");
@@ -478,7 +490,7 @@ async function restore(db, bundle) {
     }
     flush();
   }
-  if (statements.length > 94) fail("이 백업 파일은 사이트의 한 번 복구 용량을 초과했습니다.",413);
+  if (!local && statements.length > 94) fail("이 백업 파일은 사이트의 한 번 복구 용량을 초과했습니다.",413);
   try { await db.batch(statements); }
   catch {
     const status = await db.prepare("SELECT version FROM radar_state WHERE id=1").first();
@@ -576,8 +588,8 @@ async function measuredRead(db, handler, params) {
   if (statements && statements===measured) metrics.push(`d1_rows;desc="${rows}"`);
   return Response.json(payload,{headers:{...headers,"server-timing":metrics.join(", ")}});
 }
-const ownerPages = new Set(["/dashboard","/operations","/watchlist"]);
-const ownerReads = new Set(["/api/backup","/api/dashboard","/api/runs","/api/state","/api/status","/integration.md"]);
+const ownerPages = new Set(["/dashboard","/database","/operations","/watchlist"]);
+const ownerReads = new Set(["/api/backup","/api/dashboard","/api/database","/api/runs","/api/state","/api/status","/integration.md"]);
 function withoutWatch(project) {
   const {watched,...publicProject} = project;
   return publicProject;
@@ -613,7 +625,7 @@ export default {
       }
       if (req.method === "GET" || req.method === "HEAD") {
         const detail = path.match(/^\/(projects|reports)\/([a-zA-Z0-9._:%-]+)$/);
-        const asset = assets[detail || /^\/(new|trending|underrated|dashboard|technical|applications|combinations|monetization|ideas|watchlist|reports|operations|search)$/.test(path) ? "/workspace-shell.html" : path];
+        const asset = assets[detail || /^(?:\/(new|trending|underrated|technical|applications|combinations|monetization|ideas|reports|search))$/.test(path) || ownerPages.has(path) ? "/workspace-shell.html" : path];
         if (asset) {
           const [type,content,etag] = asset;
           const assetHeaders = {...headers,"content-type":type};
@@ -644,6 +656,7 @@ export default {
           if (page.page===1 && !rows.length) fail("아이디어를 찾을 수 없습니다.",404);
           return respond(pageRows(rows,page,r=>({at:r.at,data:rowData(r)})));
         }
+        if (path === "/api/database") return respond(await databaseOverview(env.DB));
         if (path === "/api/backup") {
           const b = await backup(env.DB);
           return new Response(JSON.stringify(b),{headers:{...headers,"content-type":"application/json; charset=utf-8",
@@ -664,3 +677,5 @@ export default {
     }
   },
 };
+
+export {backup,restore};

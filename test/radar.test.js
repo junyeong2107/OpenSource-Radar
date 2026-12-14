@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -505,7 +507,7 @@ test("공개 열람과 소유자 관리 권한을 서버에서 분리", async t 
     assert.doesNotMatch(home.data,/<html lang="ko" data-radar-owner/);
     assert.equal((await call(db,"/api/projects",undefined,visitor)).res.status,200);
     assert.equal((await call(db,"/api/reports/qa-report",undefined,visitor)).res.status,200);
-    for (const path of ["/api/backup","/api/state","/api/runs","/api/status","/api/projects?view=watchlist","/api/reports?view=search&watch=yes","/api/ideas?watch=yes","/integration.md"]) {
+    for (const path of ["/api/backup","/api/database","/api/state","/api/runs","/api/status","/api/projects?view=watchlist","/api/reports?view=search&watch=yes","/api/ideas?watch=yes","/integration.md"]) {
       assert.equal((await call(db,path,undefined,visitor)).res.status,403,path);
     }
     assert.equal((await call(db,"/api/write",sample,visitor)).res.status,403);
@@ -514,10 +516,52 @@ test("공개 열람과 소유자 관리 권한을 서버에서 분리", async t 
     assert.equal(result.data.result.isError,true);
     assert.equal(JSON.parse(result.data.result.content[0].text).status,403);
     assert.equal((await call(db,"/dashboard",undefined,visitor)).res.status,visitor ? 403 : 302);
+    const admin=await call(db,"/database",undefined,visitor);
+    assert.equal(admin.res.status,visitor ? 403 : 302);
+    if (!visitor) assert.match(admin.res.headers.get("location"),/return_to=%2Fdatabase/);
   }
   assert.equal((await call(db,"/api/backup")).data.checksum,initial);
   assert.match((await call(db,"/dashboard")).data,/<html lang="ko" data-radar-owner/);
+  assert.match((await call(db,"/database")).data,/<html lang="ko" data-radar-owner/);
   assert.equal((await worker.fetch(new Request("https://radar.test/api/backup",{headers:{"oai-authenticated-user-email":testOwner}}),{DB:db,RADAR_OWNER_EMAIL:testOwner})).status,403);
+});
+
+test("DB 관리 집계와 전체 백업의 격리 복구를 원문과 대조한다",async t=>{
+  const db=binding(":memory:");
+  const dir=mkdtempSync(join(tmpdir(),"radar-backup-test-"));
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  const reportBody="긴 한글 원문 ".repeat(8_000)+"끝 표시";
+  const payload={...sample,reports:[{...sample.reports[0],body:reportBody}]};
+  assert.equal((await call(db,"/api/write",payload)).res.status,200);
+  const overview=await call(db,"/api/database");
+  assert.equal(overview.res.status,200);
+  assert.match(overview.res.headers.get("cache-control"),/no-store/);
+  assert.equal(overview.data.version,1);
+  assert.ok(overview.data.lastWriteAt);
+  const backup=await call(db,"/api/backup");
+  assert.match(backup.res.headers.get("content-disposition"),/attachment/);
+  assert.equal(JSON.parse(backup.data.tables.reports[0].data).body,reportBody);
+  assert.deepEqual(Object.fromEntries(overview.data.tables.map(row=>[row.name,row.count])),
+    Object.fromEntries(Object.entries(backup.data.tables).map(([name,rows])=>[name,rows.length])));
+  assert.doesNotMatch(JSON.stringify(overview.data),/끝 표시|qa-report|example-one/);
+  const file=join(dir,"opensource-radar-backup.json");
+  const verify=()=>spawnSync(process.execPath,[fileURLToPath(new URL("../scripts/verify-backup.mjs",import.meta.url)),file],
+    {encoding:"utf8"});
+  writeFileSync(file,JSON.stringify(backup.data));
+  const good=verify();
+  assert.equal(good.status,0,good.stderr);
+  const checked=JSON.parse(good.stdout);
+  assert.equal(checked.verified,true);
+  assert.equal(checked.integrityOk,true);
+  assert.equal(checked.foreignKeysOk,true);
+  assert.deepEqual(checked.tables.find(row=>row.name==="reports"),{name:"reports",expected:1,restored:1,matches:true});
+  assert.doesNotMatch(good.stdout,/끝 표시|qa-report/);
+  backup.data.tables.reports[0].data=backup.data.tables.reports[0].data.replace("끝 표시","변조됨");
+  writeFileSync(file,JSON.stringify(backup.data));
+  const bad=verify();
+  assert.equal(bad.status,1);
+  assert.match(bad.stderr,/무결성/);
+  assert.doesNotMatch(bad.stderr,/변조됨/);
 });
 
 test("연구 흐름은 기록한 방향을 반환하고 공개 보관함의 공통 틀을 유지", async t => {

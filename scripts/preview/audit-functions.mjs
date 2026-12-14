@@ -487,6 +487,24 @@ try {
     return '운영자 집계·월간 차트, 잘못된 입력 표시, 프로젝트 등록·수정·결합 및 테마 유지';
   });
 
+  await audit('소유자 DB 관리·테이블 집계·백업 다운로드',async()=>{
+    await navigate('/operations','자동화 운영 현황');
+    await page.locator('.workspace-rail').getByRole('link',{name:'DB 관리'}).click();
+    await page.getByRole('heading',{name:'DB 관리',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'백업 대상 테이블'}).waitFor();
+    assert.equal(await page.locator('main tbody tr').count(),13);
+    assert.equal(await page.getByRole('button',{name:'복구',exact:true}).count(),0);
+    await page.screenshot({path:join(output,'owner-database.png')});
+    const path=await download(()=>page.getByRole('link',{name:'전체 백업 다운로드'}).click(),'opensource-radar-backup-synthetic.json');
+    const data=JSON.parse(await readFile(path,'utf8'));
+    assert.equal(data.format,'opensource-radar-backup');
+    assert.equal(Object.keys(data.tables).length,13);
+    assert.equal((await visitor.request.get(origin+'/database')).status(),403);
+    assert.equal((await visitor.request.get(origin+'/api/database')).status(),403);
+    assert.equal((await anonymous.request.get(origin+'/api/database')).status(),403);
+    return '소유자 화면, 13개 테이블, 전체 백업 다운로드 및 비소유자 차단';
+  });
+
   await audit('자동화 현황·합성 백업·빈 DB 복구',async()=>{
     await navigate('/operations','자동화 운영 현황');
     await page.getByText('합성 예약 누락',{exact:true}).first().waitFor();
