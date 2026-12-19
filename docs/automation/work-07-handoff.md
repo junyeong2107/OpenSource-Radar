@@ -8,7 +8,7 @@ Phase 07.1 인수 문서를 2026-12-20 KST 기준으로 갱신했다.
 | --- | --- |
 | 저장소 | [junyeong2107/OpenSource-Radar](https://github.com/junyeong2107/OpenSource-Radar) |
 | 개발 | [phase-06.4-frontend-rebuild](https://github.com/junyeong2107/OpenSource-Radar/tree/phase-06.4-frontend-rebuild). [최신 개발 커밋](https://github.com/junyeong2107/OpenSource-Radar/commits/phase-06.4-frontend-rebuild/) |
-| 운영 | [OpenSource Radar](https://opensource-radar.fantasticdogwood33.chatgpt.site/)의 공개 Sites 버전 11을 Sites에서 확인했다. 기존 운영 코드 기준은 GitHub main [5b1cc27](https://github.com/junyeong2107/OpenSource-Radar/commit/5b1cc27)이며, 앞선 인계에 기록된 Sites 소스 커밋은 `bf4d3bb`다. |
+| 운영 | [OpenSource Radar](https://opensource-radar.fantasticdogwood33.chatgpt.site/)의 공개 Sites 버전 11과 배포 소스 커밋 `bf4d3bb`를 Sites에서 확인했다. GitHub main의 확인 기준은 [5b1cc27](https://github.com/junyeong2107/OpenSource-Radar/commit/5b1cc27)이다. |
 | 운영과 개발의 차이 | 개발 브랜치는 Phase 07의 소스 배치·번들·검수 코드와 로컬 백업 도구를 포함한다. 운영 배포는 별도이며, 예약 작업은 현재 운영에 배포된 계약을 기준으로 검토한다. |
 | Work 02 | 2026-12-20 KST 읽기 전용 조회에서 **예약 일시 중지**, 최근 회차는 스케줄러상 완료로 표시됐다. 매시 정각은 이전에 확인한 설정이다. 게시 중단 사유, 과거 쓰기 성공 여부, 예약 환경의 MCP 인증은 미확인이다. |
 | 운영 DB | 이전 단계에서 연결된 환경의 `radar_status` 읽기는 성공했다. 당시 실행 기록 누락 관찰은 역사적 근거다. 이번 단계에서는 운영 DB를 재조회하거나 변경하지 않았다. |
@@ -50,6 +50,10 @@ OpenSource-Radar/
 ### GitHub 반영 증거
 
 `npm run build`와 `npm run check`를 재실행했다. 회귀 테스트 18개, 공개 경로 34개와 순환 의존성 0개를 확인했다. 공개 경로 33개의 응답 본문과 34개의 응답 헤더가 Phase 07.3 변경 전과 일치했고 D1 마이그레이션과 저널도 바이트 단위로 일치했다. 순서 복원 후 Worker는 원본 534,285바이트, gzip 192,506바이트다. GitHub 실행은 [개발 브랜치 Actions](https://github.com/junyeong2107/OpenSource-Radar/actions?query=branch%3Aphase-06.4-frontend-rebuild)에서 대상 커밋으로 대조한다.
+
+- [구조 통합 커밋 b34736b](https://github.com/junyeong2107/OpenSource-Radar/commit/b34736b067234908a373e002486a11ba0184ab67)의 원격 파일 경로 137개가 로컬 커밋과 일치했다. [Actions 실행 54](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/50514379837)의 `test` 및 격리 Chrome `review`가 통과했다. [검수 자료](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/50514379837/artifacts/17320990311)는 워크플로 보관 기간 동안 내려받을 수 있다.
+- 같은 실행의 `preview`가 통과했다. 공개 응답의 커밋, 합성 데이터 조회, 관리자·백업·MCP 접근과 쓰기 차단을 검증했다. [공개 개발 Preview](https://phase-06-4-review-opensource-radar-design-review.junyeong2107-radar-review.workers.dev/)
+- 실행 결과를 기록하는 문서 전용 커밋도 개발 브랜치 Actions에서 별도로 조회할 수 있다. [개발 브랜치의 최근 실행](https://github.com/junyeong2107/OpenSource-Radar/actions?query=branch%3Aphase-06.4-frontend-rebuild)
 
 ## Work 07 다음 작업
 
