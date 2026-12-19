@@ -474,8 +474,17 @@ try {
     await saveForm('project',{repo:'radar-local-fixtures/qa-audit-project',summary:'합성 신규 등록',watched:true});
     await page.getByRole('heading',{name:'radar-local-fixtures/qa-audit-project',exact:true}).waitFor();
     await click('edit-project');
-    await saveForm('project',{summary:'합성 수정 확인'});
-    await page.getByText('합성 수정 확인',{exact:true}).waitFor();
+    const detailUrl=page.url();
+    const historyLength=await page.evaluate(()=>window.history.length);
+    const detailApi=new URL('/api'+new URL(detailUrl).pathname,detailUrl).href;
+    const [updated]=await Promise.all([
+      page.waitForResponse(reply=>reply.url()===detailApi&&reply.request().method()==='GET'),
+      saveForm('project',{summary:'합성 수정 확인'}),
+    ]);
+    assert.equal((await updated.json()).project.summary,'합성 수정 확인');
+    await page.locator('#content .page-head').getByText('합성 수정 확인',{exact:true}).waitFor();
+    assert.equal(page.url(),detailUrl);
+    assert.equal(await page.evaluate(()=>window.history.length),historyLength);
     await click('new-relation');
     await saveForm('relation',{to:repoAt(0),title:'합성 결합 등록',body:'합성 데이터 전달'});
     await page.getByText('합성 결합 등록',{exact:true}).first().waitFor();

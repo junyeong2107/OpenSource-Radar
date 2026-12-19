@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+      - run: npm ci
       - run: npm run check
   review:
     if: github.event_name == 'push' && github.ref == 'refs/heads/phase-06.4-frontend-rebuild'
@@ -29,6 +30,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
+      - run: npm ci
       - run: npm run build && node scripts/preview/prepare.mjs --local
       - run: npm ci --prefix scripts/preview
       - name: Install pinned Korean fonts
@@ -108,6 +110,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: '24'
+      - run: npm ci
       - run: npm run build && node scripts/preview/prepare.mjs
       - name: Publish public design Preview
         env:

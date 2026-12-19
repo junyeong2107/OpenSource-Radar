@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {buildGraph, GRAPH_TYPES, loadResearch, loadResearchDetails, matchesRelation, relationEndpoints} from "../public/phase64-research-data.js";
+import {buildGraph, GRAPH_TYPES, loadResearch, loadResearchDetails, matchesRelation, relationEndpoints} from "../src/frontend/research/graph-data.js";
 
 const first = {id:"a",repo:"test-qa/source",category:"데이터",coreTechnologies:"SQLite",verification:"실험 기록",developmentPlan:"후속 제안"};
 const second = {id:"b",repo:"test-qa/target",coreTechnologies:"SQLite",applications:"임베디드 인덱스"};

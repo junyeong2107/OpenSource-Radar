@@ -12,13 +12,13 @@ ChatGPT Work의 조사 작업이 저장소, 측정 시각, 출처와 분석을 �
 | 범위 | 확인된 상태 |
 | --- | --- |
 | 01 웹사이트·배포 | 기존 운영 주소와 D1을 사용하는 Sites 버전 11이 운영 중입니다. 운영 코드 기준은 GitHub `main`의 `5b1cc27`이고 Sites 소스 커밋은 `bf4d3bb`입니다. |
-| 02 감시·기술 연구 | 별도 Work 02번의 매시 정각 예약은 활성 상태입니다. 쓰기와 게시 재개 여부는 기존 게시 중단 판단과 사용자 승인에 따릅니다. |
+| 02 감시·기술 연구 | 별도 Work 02의 예약이 일시 중지 상태임을 2026-12-20 KST에 읽기 전용으로 확인했습니다. 매시 정각은 이전에 확인한 예약 설정입니다. 쓰기와 게시 재개 여부는 기존 게시 중단 판단과 사용자 승인에 따릅니다. |
 | 03 공개 저장소·포트폴리오 | 기존 저장소를 사용합니다. 연구 공개 자료와 운영 기록을 분리하고, 자격 증명 및 원본 백업은 공개 저장소 밖에 보관합니다. |
 | 04 MCP·통합 | 기존 운영 MCP의 읽기 응답을 확인했습니다. 예약 완료, 보고서 저장, 실행 기록 저장을 각각 검증합니다. |
 | 05 성능 | 서버 검색과 페이지 나누기, 쓰기 일괄 처리, 성장 관측 검증을 유지합니다. |
 | 06 UI | 공통 프레임, 연결 연구, 전체 자료 검색과 커서 페이지 이동이 운영에 반영됐습니다. 로컬 백업 이력은 개발 브랜치 `1f429a3` 이후의 기능입니다. |
 
-[운영 사이트](https://opensource-radar.fantasticdogwood33.chatgpt.site/) · [개발 브랜치](https://github.com/junyeong2107/OpenSource-Radar/tree/phase-06.4-frontend-rebuild)
+[운영 사이트](https://opensource-radar.fantasticdogwood33.chatgpt.site/) · [개발 브랜치](https://github.com/junyeong2107/OpenSource-Radar/tree/phase-06.4-frontend-rebuild) · [Work 07 인수 문서](work-07-handoff.md)
 
 ### 실행 기록 누락
 

@@ -7,7 +7,7 @@
   "send_metrics": false,
   "build": {
     "command": "node build.mjs",
-    "watch_dir": ["public", "src", "scripts"]
+    "watch_dir": ["src", "public", "scripts"]
   },
   "d1_databases": [
     {

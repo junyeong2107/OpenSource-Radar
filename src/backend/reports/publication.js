@@ -1,3 +1,7 @@
+import {all, rowData} from "../database/query.js";
+import {hash} from "../core/serialization.js";
+import {fail} from "../core/http.js";
+
 // SHA-256 of each reviewed report's canonical stored JSON, with approved
 // code-point ranges where operations text was excluded. No original is bundled.
 const reportReview = {
@@ -86,3 +90,5 @@ function validatePublicReport(report) {
     fail("공개 보고서에는 관리용 실행 기록, 비공개 링크 또는 인증 정보를 넣을 수 없습니다. 실행 기록은 runs 배열을 사용하세요.");
   }
 }
+
+export {publicReport, publicReportArgs, publicReportsCte, validatePublicReport};

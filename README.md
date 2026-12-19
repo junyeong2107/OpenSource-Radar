@@ -67,14 +67,14 @@ flowchart TB
 
 ## 빌드와 실행 검증
 
-Node.js 24와 npm이 필요합니다. 외부 npm 패키지와 운영 자격 증명 없이 실행할 수 있습니다.
+Node.js 24와 npm이 필요합니다. esbuild는 개발 환경에서 단일 Worker 파일을 만드는 데 사용합니다. 로컬 빌드와 테스트에 운영 자격 증명이 필요하지 않습니다.
 
 ~~~bash
-npm run build
-npm test
+npm ci
+npm run check
 ~~~
 
-빌드는 `dist/server/index.js`를 만듭니다. 테스트는 임시 SQLite에 [마이그레이션](drizzle/0000_radar.sql)을 적용하고 Worker에 요청을 보냅니다. 별도 환경에 배포하려면 자신의 Sites 프로젝트, D1 바인딩 및 비공개 접근 정책이 필요합니다. [.openai/hosting.json](.openai/hosting.json)의 프로젝트 값은 새 환경에서 교체할 자리입니다.
+`src/frontend`와 `src/backend`는 프로젝트, 보고서, 연구 등 기능별로 구성합니다. 화면 셸과 이미지는 `public/`에 있으며 스타일은 프런트엔드의 공통·기능 폴더에 둡니다. Worker와 프런트엔드 자산을 단일 `dist/server/index.js`로 빌드합니다. `npm run dev`는 로컬 D1을 초기화하고 Wrangler를 실행합니다. 테스트는 임시 SQLite에 [마이그레이션](drizzle/0000_radar.sql)을 적용하고 Worker에 요청을 보냅니다. 별도 환경에 배포하려면 자신의 Sites 프로젝트, D1 바인딩 및 비공개 접근 정책이 필요합니다. [.openai/hosting.json](.openai/hosting.json)의 프로젝트 값은 새 환경에서 교체할 자리입니다.
 
 격리 DB에서 검색 도중 자료를 추가하고, 보고서와 아이디어 각각 29건의 ID를 12·12·5건의 페이지로 대조했습니다. 정렬 시각과 고유 ID를 사용하는 커서로 중복과 누락을 해결했습니다. 기존 아이디어가 수정되면 검색 갱신을 안내합니다. 브라우저 화면 전환, 검색 복원, 공개 정보 보호도 테스트합니다. [테스트 범위](docs/testing/README.md)
 

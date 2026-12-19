@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportRecords } from "../public/export.js";
+import { exportRecords } from "../src/frontend/reports/export.js";
 
 test("CSV와 XLSX가 한글, 수식 입력, 긴 필드를 보존하는 파일을 생성",async t=>{
   const dir=mkdtempSync(join(tmpdir(),"radar-export-"));

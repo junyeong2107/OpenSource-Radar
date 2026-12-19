@@ -1,61 +1,102 @@
 import { createHash } from "node:crypto";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
-const assets = {};
-const workspaceRail = await readFile(new URL("./public/workspace-rail.html", import.meta.url), "utf8");
-for (const [path, file, type] of [
-  ["/", "index.html", "text/html; charset=utf-8"],
-  ["/workspace-shell.html", "index.html", "text/html; charset=utf-8"],
-  ["/home.css", "home.css", "text/css; charset=utf-8"],
-  ["/workspace.css", "workspace.css", "text/css; charset=utf-8"],
-  ["/research.js", "research.js", "text/javascript; charset=utf-8"],
-  ["/foam.svg", "foam.svg", "image/svg+xml"],
-  ["/folder.svg", "folder.svg", "image/svg+xml"],
-  ["/home.js", "home.js", "text/javascript; charset=utf-8"],
-  ["/assembly.js", "assembly.js", "text/javascript; charset=utf-8"],
-  ["/radar.css", "radar.css", "text/css; charset=utf-8"],
-  ["/radar.js", "radar.js", "text/javascript; charset=utf-8"],
-  ["/export.js", "export.js", "text/javascript; charset=utf-8"],
-  ["/phase64.css", "phase64.css", "text/css; charset=utf-8"],
-  ["/phase64-archive.css", "phase64-archive.css", "text/css; charset=utf-8"],
-  ["/phase64-archive.js", "phase64-archive.js", "text/javascript; charset=utf-8"],
-  ["/phase64-pages.css", "phase64-pages.css", "text/css; charset=utf-8"],
-  ["/phase64-home.js", "phase64-home.js", "text/javascript; charset=utf-8"],
-  ["/phase64-entry.js", "phase64-entry.js", "text/javascript; charset=utf-8"],
-  ["/phase64-scenes.js", "phase64-scenes.js", "text/javascript; charset=utf-8"],
-  ["/phase64-navigation.js", "phase64-navigation.js", "text/javascript; charset=utf-8"],
-  ["/phase64-scenes.css", "phase64-scenes.css", "text/css; charset=utf-8"],
-  ["/phase64-documents.js", "phase64-documents.js", "text/javascript; charset=utf-8"],
-  ["/phase64-intro.css", "phase64-intro.css", "text/css; charset=utf-8"],
-  ["/phase64-intro.js", "phase64-intro.js", "text/javascript; charset=utf-8"],
-  ["/phase64-lab.css", "phase64-lab.css", "text/css; charset=utf-8"],
-  ["/phase64-lab.js", "phase64-lab.js", "text/javascript; charset=utf-8"],
-  ["/phase64-research.js", "phase64-research.js", "text/javascript; charset=utf-8"],
-  ["/phase64-research.css", "phase64-research.css", "text/css; charset=utf-8"],
-  ["/phase64-research-data.js", "phase64-research-data.js", "text/javascript; charset=utf-8"],
-  ["/phase64-graph.js", "phase64-graph.js", "text/javascript; charset=utf-8"],
-  ["/phase64-graph.css", "phase64-graph.css", "text/css; charset=utf-8"],
-  ["/icon.svg", "icon.svg", "image/svg+xml"],
-  ["/integration.md", "../INTEGRATION.md", "text/markdown; charset=utf-8"],
-]) {
-  const content = await readFile(new URL("./public/" + file, import.meta.url), "utf8");
-  let markup = type.startsWith("text/html") ? content.replace("<!-- workspace-rail -->", workspaceRail) : content;
-  if (path === "/") {
-    markup = markup.replace("</head>", '<script src="/phase64-entry.js"></script>\n</head>')
-      .replace('data-scene="page"', 'data-scene="intro"')
-      .replace('<header class="front-top" hidden>', '<header class="front-top">')
-      .replace('class="phase64-intro" tabindex="-1" hidden', 'class="phase64-intro" tabindex="-1"')
-      .replace('<div class="layout front-app">', '<div class="layout front-app" hidden>');
-  }
-  assets[path] = [type, markup];
+import { fileURLToPath } from "node:url";
+import { basename, extname } from "node:path";
+import { build, transform } from "esbuild";
+
+const root = new URL("./", import.meta.url);
+const read = (path, encoding) => readFile(new URL(path, root), encoding);
+const workspaceRail = await read("public/workspace-rail.html", "utf8");
+const shell = (await read("public/index.html", "utf8")).replace("<!-- workspace-rail -->", workspaceRail);
+const htmlType = "text/html; charset=utf-8";
+const assets = {
+  "/": [htmlType, shell.replace("</head>", '<script src="/phase64-entry.js"></script>\n</head>')
+    .replace('data-scene="page"', 'data-scene="intro"')
+    .replace('<header class="front-top" hidden>', '<header class="front-top">')
+    .replace('class="phase64-intro" tabindex="-1" hidden', 'class="phase64-intro" tabindex="-1"')
+    .replace('<div class="layout front-app">', '<div class="layout front-app" hidden>')],
+  "/workspace-shell.html": [htmlType, shell],
+  "/integration.md": ["text/markdown; charset=utf-8", await readFile(new URL("INTEGRATION.md", root), "utf8")],
+};
+
+const contentTypes = {
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+};
+const uncached = new Set(["radar.css", "export.js"]);
+// Public module URLs also serve as stable browser import specifiers.
+const frontendModules = [
+  ["archive/workspace.js", "phase64-archive.js"],
+  ["core/entry.js", "phase64-entry.js"],
+  ["core/navigation.js", "phase64-navigation.js"],
+  ["core/scenes.js", "phase64-scenes.js"],
+  ["home/home.js", "phase64-home.js"],
+  ["intro/intro.js", "phase64-intro.js"],
+  ["projects/discovery.js", "phase64-lab.js"],
+  ["reports/export.js"],
+  ["reports/documents.js", "phase64-documents.js"],
+  ["research/graph.js", "phase64-graph.js"],
+  ["research/graph-data.js", "phase64-research-data.js"],
+  ["research/workspace.js", "phase64-research.js"],
+];
+const frontendStyles = [
+  ["archive/workspace.css", "phase64-archive.css"],
+  ["research/graph.css", "phase64-graph.css"],
+  ["intro/intro.css", "phase64-intro.css"],
+  ["projects/discovery.css", "phase64-lab.css"],
+  ["research/workspace.css", "phase64-research.css"],
+  ["common/pages.css", "phase64-pages.css"],
+  ["core/scenes.css", "phase64-scenes.css"],
+  ["common/theme.css", "phase64.css"],
+  ["common/radar.css"],
+  ["common/workspace.css"],
+];
+const assetSources = [
+  ...["foam.svg", "folder.svg", "icon.svg", "shore.webp"].map(name => ["public/assets/" + name]),
+  ...["assembly.js", "home.js", "research.js"].map(name => ["public/legacy/" + name]),
+  ...frontendModules.map(([file, alias]) => ["src/frontend/" + file, alias]),
+  ["public/legacy/home.css"],
+  ...frontendStyles.map(([file, alias]) => ["src/frontend/" + file, alias]),
+];
+
+for (const [source, name = basename(source)] of assetSources) {
+  const pathname = "/" + name;
+  const extension = extname(source);
+  if (Object.hasOwn(assets, pathname)) throw new Error("Duplicate public asset: " + pathname);
+  const content = await read(source, extension === ".webp" ? "base64" : "utf8");
+  if (extension === ".js") await transform(content, {loader:"js", sourcefile:source});
+  const asset = [contentTypes[extension], content];
+  if (!uncached.has(name)) asset.push('"' + createHash("sha256").update(content).digest("hex") + '"');
+  assets[pathname] = asset;
 }
-assets["/shore.webp"] = ["image/webp", (await readFile(new URL("./public/shore.webp", import.meta.url))).toString("base64")];
-for (const path of Object.keys(assets).filter(path=>path.startsWith("/phase64")||
-  ["/home.css","/home.js","/assembly.js","/shore.webp","/workspace.css","/research.js","/foam.svg","/folder.svg","/icon.svg"].includes(path))) {
-  const asset = assets[path];
-  asset.push('"' + createHash("sha256").update(asset[1]).digest("hex") + '"');
-}
-const source = await readFile(new URL("./src/worker.js", import.meta.url), "utf8");
-const publication = await readFile(new URL("./src/report-publication.js", import.meta.url), "utf8");
-const queries = await readFile(new URL("./src/queries.js", import.meta.url), "utf8");
-await mkdir("dist/server", { recursive: true });
-await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n" + publication + "\n" + queries + "\n" + source);
+
+const bundleOptions = {
+  absWorkingDir: fileURLToPath(root),
+  platform: "browser",
+  target: "es2022",
+  format: "esm",
+  charset: "utf8",
+  bundle: true,
+  write: false,
+};
+const {outputFiles: pageBundle} = await build({
+  ...bundleOptions,
+  entryPoints: ["src/frontend/core/radar.js"],
+  external: ["/export.js", "/phase64-documents.js", "/phase64-navigation.js"],
+});
+assets["/radar.js"] = [contentTypes[".js"], pageBundle[0].text];
+
+const {outputFiles} = await build({
+  ...bundleOptions,
+  stdin: {
+    contents: 'import {createWorker} from "./src/backend/worker.js";\n'
+      + 'export {backup, restore} from "./src/backend/database/backup.js";\n'
+      + "export default createWorker(" + JSON.stringify(assets) + ");\n",
+    resolveDir: fileURLToPath(root),
+    sourcefile: "worker-entry.js",
+  },
+});
+await mkdir(new URL("dist/server/", root), {recursive:true});
+await writeFile(new URL("dist/server/index.js", root), outputFiles[0].contents);
