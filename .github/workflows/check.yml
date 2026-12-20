@@ -70,6 +70,7 @@ jobs:
       - name: Audit features against isolated SQLite
         env:
           RADAR_AUDIT_DIR: dist/review-artifacts/functions
+          RADAR_AUDIT_VIDEO: '0'
         run: timeout 180 node scripts/preview/audit-functions.mjs
       - name: Verify isolated Preview and record evidence
         if: github.ref == 'refs/heads/phase-06.4-frontend-rebuild'

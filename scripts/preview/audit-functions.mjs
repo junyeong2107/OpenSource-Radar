@@ -82,8 +82,9 @@ const browser=await chromium.launch({...(executablePath?{executablePath}:{channe
 results.browser=await browser.version();
 const origin=await startFixture();
 const emptyOrigin=await startFixture();
+const recordVideo=process.env.RADAR_AUDIT_VIDEO!=='0';
 const owner=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true,
-  recordVideo:{dir:output,size:{width:1280,height:800}}});
+  ...(recordVideo?{recordVideo:{dir:output,size:{width:1280,height:800}}}:{})});
 const visitor=await browser.newContext();
 const anonymous=await browser.newContext();
 await owner.addCookies([{name:'radar_audit_session',value:'owner',url:origin}]);
@@ -661,11 +662,13 @@ try {
   });
 } finally {
   const video=page.video();
-  await owner.close();
-  await video.saveAs(join(output,'functional-interactions.webm')).catch(error=>console.error(error.message));
-  await video.delete();
+  await writeFile(join(output,'results.json'),JSON.stringify(results,null,2));
+  await Promise.all([owner.close(),visitor.close(),anonymous.close()]);
+  if (video) {
+    await video.saveAs(join(output,'functional-interactions.webm'));
+    await video.delete();
+  }
   await browser.close();
   for (const close of ports) await close();
-  await writeFile(join(output,'results.json'),JSON.stringify(results,null,2));
 }
 assert.ok(results.cases.every(result=>result.passed)&&!results.browserErrors.length,'Audit failures are recorded in results.json');
