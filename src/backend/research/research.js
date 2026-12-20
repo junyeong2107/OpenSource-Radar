@@ -42,9 +42,11 @@ function relationOptions(where="") {
       SELECT 1 FROM revisions h WHERE h.project_id=r.project_id AND h.related_id=r.related_id AND h.title=json_extract(r.data,'$.title'))
   ) SELECT project_id,related_id,title,data FROM options`;
 }
-async function relationsPageData(db, params) {
+async function relationsPageData(db, params, projectId) {
   const page=paging(params,"relationPage");
-  const rows=await all(db,relationOptions()+" ORDER BY project_id,related_id,title LIMIT ? OFFSET ?",page.size+1,page.offset);
+  const scope=projectId ? "WHERE (project_id=? OR related_id=?)" : "";
+  const keys=projectId ? Array(4).fill(projectId) : [];
+  const rows=await all(db,relationOptions(scope)+" ORDER BY project_id,related_id,title LIMIT ? OFFSET ?",...keys,page.size+1,page.offset);
   const research=params.get("view")==="research";
   const result=pageRows(rows,page,r=>{
     const {sourceId,targetId,...relation}=rowData(r);

@@ -1,5 +1,6 @@
 import {HttpError, headers, readJson, respond} from "../core/http.js";
 import {object} from "../core/serialization.js";
+import {readRadar, readTool} from "./read.js";
 import {summary} from "./runs.js";
 import {write} from "../database/write.js";
 
@@ -10,6 +11,7 @@ const mcpTools = [
       schemaVersion:{type:"integer",const:1},requestId:{type:"string"},
       ...Object.fromEntries(["projects","reports","ideas","relations","runs"].map(k=>[k,{type:"array",items:{type:"object"}}])),
     },additionalProperties:false}},
+  readTool,
 ];
 
 async function mcp(req,db,isOwner) {
@@ -31,7 +33,10 @@ async function mcp(req,db,isOwner) {
   if (!mcpTools.some(t => t.name === name)) return content({error:"알 수 없는 도구입니다."},true);
   if (!isOwner) return content({error:"사이트 소유자만 이용할 수 있습니다.",status:403},true);
   try {
-    return content(name === "radar_status" ? await summary(db) : await write(db,packet.params?.arguments),false);
+    const args=packet.params?.arguments;
+    if (name==="radar_status") return content(await summary(db),false);
+    if (name==="radar_read") return content(await readRadar(db,args),false);
+    return content(await write(db,args),false);
   } catch (err) {
     if (!(err instanceof HttpError)) console.error("radar_mcp_error",err.message);
     return content({error:err instanceof HttpError ? err.message : "저장소 처리 중 오류가 발생했습니다.",status:err.status ?? 500},true);

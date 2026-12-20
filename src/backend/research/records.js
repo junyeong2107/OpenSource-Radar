@@ -21,7 +21,7 @@ function immutable(v, kind, now) {
     nextAt:v.nextAt ? date(v.nextAt,"다음 실행") : null,
     gapStart:v.gapStart ? date(v.gapStart,"누락 시작") : null, gapEnd:v.gapEnd ? date(v.gapEnd,"누락 종료") : null,
     newCount:number(v.newCount ?? 0,"신규 프로젝트 수",Number.MAX_SAFE_INTEGER),
-    message:str(v.message ?? "","실행 내용"), dataStatus:str(v.dataStatus ?? "","데이터 갱신 상태",200),
+    message:str(v.message ?? "","실행 내용"), dataStatus:str(v.dataStatus ?? "","데이터 갱신 상태(runs.dataStatus, 최대 200자)",200),
     ...(v.trigger?{trigger:choice(v.trigger,["scheduled","manual","unknown"],"실행 유형")}:{}),
     ...(v.schedulerRunId?{schedulerRunId:id(v.schedulerRunId,"예약 실행")}:{}),
     ...Object.fromEntries(["scheduledFor","startedAt","completedAt"].filter(key=>v[key]).map(key=>[key,date(v[key],key)])),

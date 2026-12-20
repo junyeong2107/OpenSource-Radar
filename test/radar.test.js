@@ -211,6 +211,50 @@ test("Work 연동 계약 예시와 실행 기록 저장 실패의 원자성 및 
   assert.equal((await call(db,"/api/runs",undefined,null)).res.status,403);
   assert.equal((await call(db,"/api/backup")).data.tables.runs.length,1);
 });
+test("MCP는 소유자만 기존 자료를 조회하고 요청과 실제 저장 기록을 대조한다",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  async function tool(name,args={},email=testOwner) {
+    const response=await call(db,"/mcp",{jsonrpc:"2.0",id:7,method:"tools/call",params:{name,arguments:args}},email);
+    assert.equal(response.res.status,200);
+    const {content,isError}=response.data.result;
+    return {data:JSON.parse(content[0].text),isError};
+  }
+  const reportId=sample.reports[0].id, runId=sample.runs[0].id;
+  const data={...sample,runs:[{...sample.runs[0],reportIds:[reportId]}]};
+  const receipt={resource:"receipt",requestId:data.requestId,runIds:[runId,"missing-run"],reportIds:[reportId,"missing-report"]};
+  assert.equal((await tool("radar_read",receipt)).data.committedAt,null);
+  const saved=await tool("radar_write",data);
+  assert.equal(saved.isError,false);
+  assert.equal((await tool("radar_write",data)).data.repeated,true);
+  const actual=await tool("radar_read",receipt);
+  assert.equal(actual.data.committedAt,saved.data.updatedAt);
+  assert.deepEqual(actual.data.runs,[{id:runId,found:true,reportIds:[reportId]},{id:"missing-run",found:false,reportIds:[]}]);
+  assert.deepEqual(actual.data.reports,[{id:reportId,found:true},{id:"missing-report",found:false}]);
+  assert.equal((await tool("radar_read",{...receipt,requestId:"different-request"})).data.committedAt,null);
+  assert.equal((await tool("radar_read",{resource:"runs",id:runId})).data.id,runId);
+  assert.equal((await tool("radar_read",{resource:"runs",id:"missing-run"})).data.status,404);
+  assert.equal((await tool("radar_read",{resource:"runs",limit:1})).data.items[0].id,runId);
+  assert.equal((await tool("radar_read",{resource:"reports",q:"한글 본문"})).data.items[0].body,undefined);
+  assert.equal((await tool("radar_read",{resource:"reports",id:reportId})).data.body,"한글 본문");
+  assert.equal((await tool("radar_read",{resource:"ideas",q:"검증용 아이디어"})).data.items[0].id,sample.ideas[0].id);
+  assert.equal((await tool("radar_read",{resource:"relations",limit:1})).data.items[0].title,sample.relations[0].title);
+  const items=(await tool("radar_read",{resource:"projects",q:"test-qa",limit:1})).data;
+  assert.equal(items.items.length,1);
+  assert.equal(items.hasNext,true);
+  const projectId=items.items[0].id;
+  assert.equal((await tool("radar_read",{resource:"projects",id:projectId})).data.project.id,projectId);
+  assert.equal((await tool("radar_read",{resource:"relations",id:projectId,limit:1})).data.items.length,1);
+  assert.equal((await tool("radar_read",{resource:"relations",id:"missing-project"})).data.items.length,0);
+  assert.equal((await tool("radar_read",{...receipt,limit:10})).data.status,400);
+  assert.equal((await tool("radar_read",{resource:"ideas",limit:11})).data.status,400);
+  assert.equal((await tool("radar_read",receipt,null)).data.status,403);
+  assert.equal((await tool("radar_read",receipt,"visitor@example.test")).data.status,403);
+  const metrics=await call(db,"/api/runs?metrics=1");
+  assert.equal(metrics.res.status,200);
+  assert.match(metrics.res.headers.get("server-timing"),/sql_statements;desc="4"/);
+});
+
 test("자료 입력, 동시성, 재접속, 이력 보존, 보고서 보호, 초기 복구와 MCP",async t=>{
   const dir=mkdtempSync(join(tmpdir(),"radar-test-"));
   let db, restored;
