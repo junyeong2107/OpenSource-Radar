@@ -18,7 +18,7 @@ if (channel === 'ci-chromium') {
 }
 const browser = await chromium.launch(launchOptions);
 const scenes = [['intro','.phase64-scene'], ['discovery','.lab-table'], ['research','.lab-canvas[data-lab-drawn]'], ['workspace','.phase-file']];
-const railRoutes = ['/#discovery','/#research','/#workspace','/reports','/ideas','/search'];
+const railRoutes = ['/overview','/#discovery','/#research','/#workspace','/reports','/ideas','/search'];
 
 async function assertPublic() {
   const result = await fetch(base);
