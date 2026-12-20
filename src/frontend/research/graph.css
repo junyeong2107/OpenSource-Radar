@@ -161,7 +161,7 @@
 .graph-edge { outline: none; pointer-events: none; }
 .graph-wire-hit { fill: none; stroke: transparent; stroke-width: 19; pointer-events: stroke; cursor: pointer; }
 .graph-edge .lab-wire-base, .graph-edge .lab-wire-pulse { pointer-events: none; }
-.graph-edge .lab-wire-base { fill: none; stroke: #b9aacb; stroke-width: 1.8; stroke-dasharray: none; }
+.graph-edge .lab-wire-base { fill: none; stroke: #c4b4d7; stroke-width: 1.9; stroke-dasharray: none; }
 .graph-edge[data-edge-kind="sequence"] .lab-wire-base { stroke-dasharray: 7 3; }
 .graph-edge[data-edge-kind="proposal"] .lab-wire-base { stroke: #d0abc9; stroke-dasharray: 2 5; }
 .graph-edge[data-edge-kind="evidence"] .lab-wire-base { stroke: #bac2dd; stroke-dasharray: 8 3 2 3; }
@@ -182,7 +182,7 @@
 .graph-edge:is([aria-pressed="true"],:hover,:focus-visible) .graph-wire-label rect { stroke: #dec9f3; fill: #40324c; }
 .graph-port { fill: #9f8cbc; stroke: #1c1a2a; stroke-width: .8px; pointer-events: none; }
 .graph-edge[data-lab-wire-directed] .graph-end { opacity: 0; }
-.graph-node[data-graph-dim], .graph-edge[data-graph-dim] { opacity: .78; }
+.graph-node[data-graph-dim], .graph-edge[data-graph-dim] { opacity: .67; }
 .graph-node[data-graph-dim]:is(:hover,:focus-visible), .graph-edge[data-graph-dim]:is(:hover,:focus-visible) { opacity: 1; }
 
 .research-graph .graph-viewport[data-lab-drawn]:not([data-graph-refresh]) .graph-node { animation: graph-node-in .22s ease-out var(--graph-node-delay) backwards; }

@@ -4,7 +4,7 @@ import {isOwner} from "./state.js";
 const ownerViews=new Set(["/dashboard","/database","/operations","/watchlist"]);
 
 const pages = [
-  ["현황",[["/dashboard","통합 대시보드","grid"],["/new","신규 오픈소스","add"],["/trending","인기 급상승 오픈소스","trend"],["/underrated","저평가 오픈소스","diamond"]]],
+  ["현황",[["/overview","통합 대시보드","grid"],["/dashboard","소유자 대시보드","grid"],["/new","신규 오픈소스","add"],["/trending","인기 급상승 오픈소스","trend"],["/underrated","저평가 오픈소스","diamond"]]],
   ["분석 연구",[["/technical","기술 심층 분석","code"],["/applications","오픈소스 응용 연구","branch"],["/combinations","오픈소스 결합 연구","link"],["/monetization","수익화 연구","coin"]]],
   ["보관 및 운영",[["/ideas","개발 아이디어 보관함","box"],["/watchlist","관심 프로젝트","star"],["/reports","보고서 보관함","paper"],["/operations","자동화 운영 현황","clock"],["/database","DB 관리","box"]]],
 ];

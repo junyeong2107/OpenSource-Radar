@@ -1,6 +1,6 @@
 import {fail, headers, measuredRead, readJson, respond} from "./http.js";
 import {id} from "./validation.js";
-import {dashboardData, projectDetail, projectsPage, withoutWatch} from "../projects/projects.js";
+import {dashboardData, overviewData, projectDetail, projectsPage, withoutWatch} from "../projects/projects.js";
 import {reportDetail, reportsPageData} from "../reports/reports.js";
 import {ideaHistory, ideasPageData, relationsPageData} from "../research/research.js";
 import {operationsData, summary} from "../automation/runs.js";
@@ -16,6 +16,7 @@ function decodeId(encoded, label) {
 }
 
 const queries = {
+  "/api/overview": overviewData,
   "/api/dashboard": dashboardData, "/api/projects": projectsPage, "/api/reports": reportsPageData,
   "/api/ideas": ideasPageData, "/api/relations": relationsPageData, "/api/runs": operationsData,
 };
@@ -61,7 +62,7 @@ async function writeRoute(db, path, req, url, isOwner) {
 
 function staticResponse(assets, path, req, isOwner) {
   const detail = path.match(/^\/(projects|reports)\/([a-zA-Z0-9._:%-]+)$/);
-  const asset = assets[detail || /^(?:\/(new|trending|underrated|technical|applications|combinations|monetization|ideas|reports|search))$/.test(path) || ownerPages.has(path) ? "/workspace-shell.html" : path];
+  const asset = assets[detail || /^(?:\/(overview|new|trending|underrated|technical|applications|combinations|monetization|ideas|reports|search))$/.test(path) || ownerPages.has(path) ? "/workspace-shell.html" : path];
   if (asset) {
     const [type,content,etag] = asset;
     const assetHeaders = {...headers,"content-type":type};

@@ -414,6 +414,10 @@ test("동일 길이로 변경된 기존 보고서를 모든 공개 조회에서 
     assert.doesNotMatch(JSON.stringify(detail.data),new RegExp(privateText));
     const list=await call(db,"/api/reports",undefined,viewer);
     assert.deepEqual(list.data.items.map(r=>r.id),["qa-report"]);
+    const overview=(await call(db,"/api/overview",undefined,viewer)).data;
+    assert.equal(overview.counts.reports,1);
+    assert.deepEqual(overview.reports.map(r=>r.id),["qa-report"]);
+    assert.ok(!JSON.stringify(overview).includes(privateText));
     const linked=await call(db,"/api/projects/"+project.id,undefined,viewer);
     assert.deepEqual(linked.data.reports.map(r=>r.id),["qa-report"]);
     for (const suffix of ["","&view=search","&view=workspace","&view=archive"]){
@@ -428,6 +432,42 @@ test("동일 길이로 변경된 기존 보고서를 모든 공개 조회에서 
   const backup=await call(db,"/api/backup");
   assert.equal(backup.res.status,200);
   assert.ok(backup.data.tables.reports.some(row=>row.id===daily.id&&JSON.parse(row.data).body===body));
+});
+
+test("공개 통합 대시보드는 저장된 공개 지표만 표시하고 운영 권한을 열지 않는다",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  t.mock.timers.enable({apis:["Date"],now:new Date("2026-12-07T06:00:00Z")});
+  const get=async path=>{
+    const {res,data}=await call(db,path,undefined,null);
+    assert.equal(res.status,200,JSON.stringify(data));
+    return data;
+  };
+  const absent=await get("/api/overview");
+  assert.deepEqual(absent.counts,{projects:0,foundToday:0,reports:0,ideas:0});
+  for(const key of ["categories","reports","ideas","priority","trending","relations"]) assert.deepEqual(absent[key],[]);
+  assert.ok((await call(db,"/api/write",{...sample,projects:[
+    {...sample.projects[0],observedAt:new Date().toISOString(),discoveredAt:new Date().toISOString(),priority:true,watched:true,stars:12},
+    {...sample.projects[1],discoveredAt:monthAgo},
+  ]})).res.ok);
+  const result=await get("/api/overview?days=1");
+  assert.deepEqual(result.counts,{projects:2,foundToday:1,reports:1,ideas:1});
+  assert.equal(result.discovery.length,8);
+  assert.equal(result.discovery.reduce((sum,item)=>sum+(item.value??0),0),1);
+  assert.equal(result.discovery.at(-1).value,null);
+  assert.deepEqual(result.categories.map(v=>v.category),["분석","자동화"]);
+  assert.deepEqual(result.priority.map(v=>v.repo),[sample.projects[0].repo]);
+  assert.equal(result.reports[0].id,sample.reports[0].id);
+  assert.equal(result.ideas[0].id,sample.ideas[0].id);
+  assert.equal(result.relations[0].title,sample.relations[0].title);
+  assert.deepEqual(result.trending,[]);
+  assert.doesNotMatch(JSON.stringify(result),/qa-run|dataStatus|watched|한글 본문/);
+  const page=await get("/overview");
+  assert.match(page,/href="\/overview"/);
+  assert.doesNotMatch(page,/data-radar-owner/);
+  for(const path of ["/api/dashboard","/api/runs","/api/database","/api/backup"]){
+    assert.equal((await call(db,path,undefined,null)).res.status,403);
+  }
 });
 
 test("성장 기간 메타데이터, 2시간 경계, 0과 관측 부족을 구별", async t=>{

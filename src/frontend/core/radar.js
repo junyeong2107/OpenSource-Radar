@@ -13,6 +13,7 @@ import {btn, dialog, header, linkRepo, panel, popup} from "../common/ui.js";
 import {evaluationLabels, projectFields, restoreLimit, restoreLimitLabel, statusLabels} from "../common/fields.js";
 import {executeExport, openExport, openReportsExport} from "../reports/export-dialog.js";
 import {setupTheme} from "./theme.js";
+import {overview} from "../home/overview.js";
 
 let data, activeDetail, routeSeq=0, selected=new Set(), days=7, noticeTimer, growthTimer;
 
@@ -42,6 +43,9 @@ async function route({refresh=false, scrollTop=scrollMemory.read(routeKey()), pr
       detail=await api("/api/"+match[1]+"/"+match[2]+toQuery(params));
       next={projects:detail.projects??[]};
       render=()=>match[1]==="projects"?projectView(detail,next.names):reportView(detail);
+    } else if(path==="/overview") {
+      next=await api("/api/overview"+toQuery(params));
+      render=()=>overview(next);
     } else if(path==="/dashboard") {
       next=await api("/api/dashboard?days="+days);
       render=()=>dashboard(next,days);
@@ -225,6 +229,12 @@ const actions={
   "reset-search-conditions":()=>go("/search",{scroll:false}),
   days:b=>alter({days:b.dataset.value}),
   "chart-days":b=>{days=Number(b.dataset.value);route();},
+  "overview-days":b=>alter({days:b.dataset.value}),
+  "project-section":b=>{
+    const section=document.getElementById(b.dataset.value);
+    section?.focus();
+    section?.scrollIntoView({block:"start"});
+  },
   "idea-status":b=>alter({status:b.dataset.value}), "report-type":b=>alter({type:b.dataset.value}),
   "idea-layout":b=>alter({layout:b.dataset.value==="list"?"list":""},{reset:false}),
   "idea-clear":()=>alter({q:"",type:"",status:""}),

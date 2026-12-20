@@ -4,6 +4,7 @@ const number = new Intl.NumberFormat("ko-KR");
 const signed = new Intl.NumberFormat("ko-KR", {signDisplay:"exceptZero"});
 const date = new Intl.DateTimeFormat("ko-KR", {dateStyle:"medium", timeZone:"Asia/Seoul"});
 const repository = id => `/projects/${encodeURIComponent(id)}`;
+const metric = value => value == null ? "—" : number.format(value);
 
 async function load(path, signal) {
   const response = await fetch(path, {signal});
@@ -34,7 +35,6 @@ function projectRow(project, view) {
   const delta = view === "trending" ? project.growth?.stars?.delta : null;
   const topic = [project.category, project.language].filter(Boolean).map(value => `<span>${escape(value)}</span>`).join("");
   const description = project.summary?.length === 105 ? `${project.summary.trimEnd()}…` : project.summary;
-  const metric = value => value == null ? "—" : number.format(value);
   return `<tr><td class="lab-project">
     <a href="${repository(project.id)}">${escape(project.repo)}</a>
     ${description ? `<p>${escape(description)}</p>` : ""}
@@ -44,6 +44,20 @@ function projectRow(project, view) {
     <td class="lab-metric">${metric(project.forks)}</td><td class="lab-metric">${metric(project.score)}
     ${discoveryViews[view].description ? `<a class="lab-evaluation-link" href="${repository(project.id)}" aria-label="${escape(project.repo)} 평가 근거">평가 근거</a>` : ""}</td>
     <td class="lab-date">${recordedAt && !Number.isNaN(Date.parse(recordedAt)) ? `<time datetime="${escape(recordedAt)}">${date.format(new Date(recordedAt))}</time>` : "—"}</td></tr>`;
+}
+
+function projectCard(project, view) {
+  const delta=view==="trending" ? project.growth?.stars?.delta : null;
+  return `<article class="lab-project-card"><div class="lab-card-meta">
+    ${project.category ? `<button type="button" data-lab-category="${escape(project.category)}">${escape(project.category)}</button>` : ""}
+    ${project.language ? `<span>${escape(project.language)}</span>` : ""}</div>
+    <h3><a href="${repository(project.id)}">${escape(project.repo)}</a></h3>
+    ${project.summary ? `<p>${escape(project.summary)}${project.summary.length===105?"…":""}</p>` : ""}
+    ${view==="priority" && project.scoreReason ? `<p>${escape(project.scoreReason)}</p>` : ""}
+    <dl><div><dt>Stars</dt><dd>${metric(project.stars)}${delta!=null ? ` <small>${signed.format(delta)}</small>` : ""}</dd></div>
+    <div><dt>Forks</dt><dd>${metric(project.forks)}</dd></div>
+    <div><dt>평가</dt><dd>${metric(project.score)}</dd></div></dl>
+    ${discoveryViews[view].description ? `<a class="lab-evaluation-link" href="${repository(project.id)}">${escape(project.repo)} 평가 근거</a>` : ""}</article>`;
 }
 
 export function mountDiscovery(root) {
@@ -62,7 +76,14 @@ export function mountDiscovery(root) {
           <span class="lab-search-icon" aria-hidden="true"></span><input name="q" type="search" aria-label="프로젝트 검색어" placeholder="저장소 또는 기술 검색" autocomplete="off"><button type="submit">검색</button>
         </form>
       </div>
-      <div class="lab-status-line"><p class="lab-status" role="status"></p><p class="lab-classification-guide" hidden></p></div>
+      <div class="lab-status-line">
+        <p class="lab-status" role="status"></p>
+        <p class="lab-classification-guide" hidden></p>
+        <div class="lab-layout-tools">
+          <button type="button" data-lab-category="" data-lab-category-clear hidden></button>
+          <div class="lab-segment" role="group" aria-label="표시 방식"><button type="button" data-lab-layout="table" aria-pressed="true">비교 표</button><button type="button" data-lab-layout="cards" aria-pressed="false">요약 카드</button></div>
+        </div>
+      </div>
       <div class="lab-results" tabindex="0" role="region" aria-label="프로젝트 목록"></div>
       <footer class="lab-footer" hidden><button type="button" data-lab-page="prev">이전</button><span data-lab-page-count></span><button type="button" data-lab-page="next">다음</button></footer>
     </div>`;
@@ -79,11 +100,28 @@ export function mountDiscovery(root) {
   const saved = history.state?.discoverySearch;
   let view = Object.hasOwn(discoveryViews, saved?.view) && (owner || saved.view !== "watchlist") ? saved.view : "latest";
   let query = saved?.query ?? "";
+  let layout=saved?.layout==="cards"?"cards":"table";
+  let category=saved?.category??"", visibleData;
   form.elements.q.value = query;
   let request;
 
+  function remember(page) {
+    history.replaceState({...history.state, discoverySearch:{view,query,page,layout,category}}, "");
+  }
+
+  function render(data) {
+    for(const button of root.querySelectorAll("[data-lab-layout]")) {
+      button.setAttribute("aria-pressed",String(button.dataset.labLayout===layout));
+    }
+    if(!data?.items.length) return;
+    result.innerHTML = layout==="cards" ? `<div class="lab-project-cards">${data.items.map(p=>projectCard(p,view)).join("")}</div>` :
+      `<table class="lab-table"><thead><tr><th scope="col">저장소</th><th scope="col">기술 분류</th>
+        <th scope="col">Stars</th><th scope="col">Forks</th><th scope="col">평가</th><th scope="col">${view==="new"?"첫 공개":"업데이트"}</th>
+      </tr></thead><tbody>${data.items.map(p=>projectRow(p,view)).join("")}</tbody></table>`;
+  }
+
   async function show(page = 1) {
-    history.replaceState({...history.state, discoverySearch:{view, query, page}}, "");
+    remember(page);
     for (const button of root.querySelectorAll("[data-lab-view]")) {
       button.setAttribute("aria-pressed", String(button.dataset.labView === view));
     }
@@ -95,6 +133,13 @@ export function mountDiscovery(root) {
     guide.hidden = !selected.description;
     const params = new URLSearchParams({...selected.params, limit:String(size), page:String(page)});
     const link = new URL(selected.href, location.origin);
+    if(category) {
+      params.set("category",category);
+      link.searchParams.set("category",category);
+    }
+    const clear=root.querySelector("[data-lab-category-clear]");
+    clear.hidden=!category;
+    clear.textContent=category ? `${category} 조건 해제` : "";
     if (query) {
       params.set("q", query);
       link.searchParams.set("q", query);
@@ -102,15 +147,16 @@ export function mountDiscovery(root) {
     all.href = link.pathname + link.search;
     footer.hidden = true;
     result.setAttribute("aria-busy", "true");
+    visibleData=undefined;
     status.textContent = `${selected.label} · 불러오는 중`;
     result.innerHTML = state("프로젝트를 불러오는 중입니다.");
     try {
       const data = await load(`/api/projects?${params}`, current.signal);
       if (request !== current) return;
       status.textContent = `${selected.label} · ${number.format(data.total)}개`;
-      result.innerHTML = data.items.length ? `<table class="lab-table"><thead><tr>
-        <th scope="col">저장소</th><th scope="col">기술 분류</th><th scope="col">Stars</th><th scope="col">Forks</th><th scope="col">평가</th><th scope="col">${view === "new" ? "첫 공개" : "업데이트"}</th>
-        </tr></thead><tbody>${data.items.map(project => projectRow(project, view)).join("")}</tbody></table>` : state(query ? "검색 조건에 맞는 프로젝트가 없습니다." : "이 분류에 등록된 프로젝트가 없습니다.");
+      visibleData=data;
+      if(!data.items.length) result.innerHTML=state(query||category ? "검색 조건에 맞는 프로젝트가 없습니다." : "이 분류에 등록된 프로젝트가 없습니다.");
+      render(data);
       footer.hidden = page === 1 && !data.hasNext;
       previous.disabled = page === 1;
       next.disabled = !data.hasNext;
@@ -127,6 +173,19 @@ export function mountDiscovery(root) {
     }
   }
 
+  root.addEventListener("click",event=>{
+    const toggle=event.target.closest("[data-lab-layout]");
+    if(toggle && layout!==toggle.dataset.labLayout) {
+      layout=toggle.dataset.labLayout;
+      remember(history.state?.discoverySearch?.page??1);
+      render(visibleData);
+    }
+    const filter=event.target.closest("[data-lab-category]");
+    if(filter && category!==filter.dataset.labCategory) {
+      category=filter.dataset.labCategory;
+      show();
+    }
+  });
   root.querySelector(".lab-views").addEventListener("click", event => {
     const button = event.target.closest("[data-lab-view]");
     if (!button || button.dataset.labView === view) return;

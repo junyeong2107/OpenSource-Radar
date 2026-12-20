@@ -107,12 +107,62 @@ async function projectsPage(db, params) {
   return {...pageRows(rows.results,page,r=>previewProject(r,full,previewFields)),total:count.results[0].total};
 }
 
-async function dashboardData(db, params) {
+function discoveryWindow(params) {
   const option=Number(params.get("days")), days=[1,7,30].includes(option)?option:7;
   const now=Date.now(), iso=new Date(now).toISOString();
   const startToday=Math.floor((now+9*3600000)/dayMs)*dayMs-9*3600000;
   const start=startToday-(days===1?0:days-1)*dayMs, unit=days===1?3*3600000:dayMs;
   const from=new Date(start).toISOString(), today=new Date(startToday).toISOString(), until=new Date(startToday+dayMs).toISOString();
+  return {days,now,iso,start,unit,from,today,until};
+}
+
+function discoveryQuery(db, {from,unit,until}) {
+  return db.prepare(`WITH bounds(start,unit,finish) AS (VALUES (?,?,?))
+    SELECT CAST((unixepoch(${json("discoveredAt")})-unixepoch(bounds.start))/bounds.unit AS INTEGER) AS bucket,count(*) AS value
+    FROM projects p CROSS JOIN bounds WHERE ${json("discoveredAt")}>=bounds.start AND ${json("discoveredAt")}<bounds.finish GROUP BY bucket`).bind(from,unit/1000,until);
+}
+
+function discoverySeries({days,now,start,unit}, rows) {
+  const values=new Map(rows.map(({bucket,value})=>[bucket,value]));
+  return Array.from({length:days===1?8:days},(_,i)=>({at:start+i*unit,value:start+i*unit>now?null:(values.get(i)??0)}));
+}
+
+const priorityRows = `SELECT id,repo,${json("score")} AS score FROM projects p WHERE ${json("priority")}=1 ORDER BY score DESC,p.id LIMIT 5`;
+
+async function overviewData(db, params) {
+  const window=discoveryWindow(params);
+  const growth=growthCte(conditionSet(),window.iso,1);
+  const reportArgs=await publicReportArgs(db);
+  const [counts,bins,categories,reports,ideas,priority,trending,relations]=await db.batch([
+    db.prepare(`${publicReportsCte} SELECT
+      (SELECT count(*) FROM projects) AS projects,
+      (SELECT count(*) FROM projects p WHERE ${json("discoveredAt")} BETWEEN ? AND ?) AS foundToday,
+      (SELECT count(*) FROM public_reports) AS reports,
+      (SELECT count(*) FROM ideas) AS ideas`).bind(...reportArgs,window.today,window.iso),
+    discoveryQuery(db,window),
+    db.prepare(`SELECT nullif(trim(${json("category")}), '') AS category,count(*) AS count
+      FROM projects p GROUP BY category ORDER BY count DESC,category LIMIT 8`),
+    db.prepare(`${publicReportsCte}
+      SELECT r.id,r.published_at AS publishedAt,${json("type","r")} AS type,${json("title","r")} AS title,
+        substr(${json("summary","r")},1,160) AS summary
+      FROM public_reports r ORDER BY r.published_at DESC,r.id LIMIT 4`).bind(...reportArgs),
+    db.prepare(`SELECT id,${json("title","i")} AS title,${json("type","i")} AS type,${json("status","i")} AS status
+      FROM ideas i ORDER BY i.updated_at DESC,id LIMIT 4`),
+    db.prepare(priorityRows),
+    db.prepare(`${growth.query} SELECT id,repo,starDelta,forkDelta FROM deltas
+      WHERE starDelta>0 OR forkDelta>0 ORDER BY coalesce(starDelta,0) DESC,updated_at DESC,id LIMIT 5`).bind(...growth.params),
+    db.prepare(`SELECT l.project_id AS a,l.related_id AS b,p.repo AS aRepo,q.repo AS bRepo,${json("title","l")} AS title
+      FROM relations l JOIN projects p ON p.id=l.project_id JOIN projects q ON q.id=l.related_id
+      ORDER BY l.project_id,l.related_id LIMIT 4`),
+  ]);
+  return {counts:counts.results[0],days:window.days,discovery:discoverySeries(window,bins.results),
+    categories:categories.results,reports:reports.results,ideas:ideas.results,priority:priority.results,
+    trending:trending.results,relations:relations.results};
+}
+
+async function dashboardData(db, params) {
+  const window=discoveryWindow(params);
+  const {iso,today,until}=window;
   const g=growthCte(conditionSet(),iso,1);
   const [counts,bins,reports,priority,growth]=await db.batch([
     db.prepare(`WITH bounds(today,until) AS (VALUES (?,?)) SELECT count(*) AS projects,
@@ -121,11 +171,9 @@ async function dashboardData(db, params) {
       (SELECT count(*) FROM ideas WHERE json_extract(data,'$.createdAt')>=bounds.today AND json_extract(data,'$.createdAt')<bounds.until AND json_extract(data,'$.type')='application') AS applications,
       (SELECT count(*) FROM ideas WHERE json_extract(data,'$.createdAt')>=bounds.today AND json_extract(data,'$.createdAt')<bounds.until AND json_extract(data,'$.type')='monetization') AS monetization,
       (SELECT max(at) FROM writes) AS updatedAt FROM projects p CROSS JOIN bounds`).bind(today,until),
-    db.prepare(`WITH bounds(start,unit,finish) AS (VALUES (?,?,?))
-      SELECT CAST((unixepoch(${json("discoveredAt")})-unixepoch(bounds.start))/bounds.unit AS INTEGER) AS bucket,count(*) AS value
-      FROM projects p CROSS JOIN bounds WHERE ${json("discoveredAt")}>=bounds.start AND ${json("discoveredAt")}<bounds.finish GROUP BY bucket`).bind(from,unit/1000,until),
+    discoveryQuery(db,window),
     db.prepare(`SELECT json_object('id',r.id,'title',${json("title","r")},'type',${json("type","r")}) AS data FROM reports r ORDER BY r.published_at DESC,r.id LIMIT 6`),
-    db.prepare(`SELECT id,repo,${json("score")} AS score FROM projects p WHERE ${json("priority")}=1 ORDER BY score DESC,p.id LIMIT 5`),
+    db.prepare(priorityRows),
     db.prepare(`${g.query}, sample AS MATERIALIZED (
       SELECT * FROM deltas WHERE starDelta>0 OR forkDelta>0 ORDER BY coalesce(starDelta,0) DESC,updated_at DESC,id LIMIT 5
     ) SELECT count(CASE WHEN starDelta>0 OR forkDelta>0 THEN 1 END) AS increasing,
@@ -134,10 +182,8 @@ async function dashboardData(db, params) {
         'updated_at',updated_at,'velocity',velocity)) FROM sample) AS samples
       FROM deltas`).bind(...g.params),
   ]);
-  const values=new Map(bins.results.map(({bucket,value})=>[bucket,value]));
-  const discovery=Array.from({length:days===1?8:days},(_,i)=>({at:start+i*unit,value:start+i*unit>now?null:(values.get(i)??0)}));
   const {samples,...growthCounts}=growth.results[0];
-  return {...counts.results[0],...growthCounts,discovery,reports:reports.results.map(rowData),
+  return {...counts.results[0],...growthCounts,discovery:discoverySeries(window,bins.results),reports:reports.results.map(rowData),
     priorityProjects:priority.results,increasingProjects:JSON.parse(samples).map(r=>previewProject(r))};
 }
 
@@ -185,4 +231,4 @@ async function projectDetail(db, projectId, params, isOwner) {
   return result;
 }
 
-export {dashboardData, projectDetail, projectsPage, withoutWatch};
+export {dashboardData, overviewData, projectDetail, projectsPage, withoutWatch};

@@ -44,8 +44,8 @@ function ideasPage(data) {
   const applied=`유형 · ${ideaLabels[q.get("type")]??"전체 유형"} / 상태 · ${statusLabels[state]??"전체 상태"}`;
   const toggle=buttons([["board","칸반 보드"],["list","목록"]],view,"idea-layout");
   const body=view==="board"?ideaBoard(data.ideas.items,state,data.names):ideaList(data.ideas.items,data.names);
-  return header("개발 아이디어 보관함","아이디어별 검토 상태와 관련 프로젝트를 관리합니다.",btn("아이디어 등록","new-idea"))+
-    panel("아이디어",search+`<div class="idea-status" role="group" aria-label="검토 상태 필터">${status}</div><p class="idea-applied muted">${esc(applied)}</p>`+body+pagination(data.ideas,"ideaPage"),toggle);
+  return header("개발 아이디어 보관함","아이디어별 검토 상태와 관련 프로젝트를 확인합니다.",btn("아이디어 등록","new-idea"))+
+    panel("아이디어",search+`<div class="idea-status" role="group" aria-label="검토 상태 필터">${status}</div><p class="idea-applied muted">${esc(applied)} · 이 페이지 ${fmt.format(data.ideas.items.length)}건</p>`+body+pagination(data.ideas,"ideaPage"),toggle);
 }
 
 export {ideaList, ideasPage};

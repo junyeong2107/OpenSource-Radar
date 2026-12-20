@@ -664,6 +664,24 @@ async function verifyDeferredIntro() {
     await show(page,'intro',scenes[0][1]);
     assert.equal(await page.locator('#intro canvas').count(),1);
     assert.equal(await piece.isVisible(),false,'Returning to the coast should preserve assembly progress');
+    await page.locator('.phase64-overview-link').click();
+    await page.locator('[data-metric="projects"] strong').waitFor();
+    assert.ok(Number(await page.locator('[data-metric="projects"] strong').textContent())>0);
+    await page.locator('[data-action="overview-days"][data-value="30"]').click();
+    await page.locator('[data-action="overview-days"][data-value="30"][aria-pressed="true"]').waitFor();
+    await page.goBack();
+    await page.locator('[data-action="overview-days"][data-value="7"][aria-pressed="true"]').waitFor();
+    await page.locator('.overview-head a').click();
+    await show(page,'discovery',scenes[1][1]);
+    await page.locator('[data-lab-layout="cards"]').click();
+    await page.locator('.lab-project-card a').first().waitFor();
+    await page.screenshot({path:join(output,'project-summary-cards.png')});
+    await page.locator('[data-lab-layout="table"]').click();
+    await page.locator('.lab-table').waitFor();
+    await page.locator('.workspace-rail [data-workspace-page="overview"]').click();
+    await page.locator('.overview-metrics').waitFor();
+    await fontsReady(page);
+    await page.screenshot({path:join(output,'public-overview.png')});
     return true;
   } finally {await context.close();}
 }

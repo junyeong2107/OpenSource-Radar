@@ -16,6 +16,7 @@ export function renderFolder(report,type=reportType(report)) {
     <span class="phase-file-cover">
       <span class="phase-file-type">${escape(type)}</span>
       <strong>${escape(report.title)}</strong>
+      ${report.summary?`<span class="phase-file-abstract">${escape(report.summary)}</span>`:""}
       <span class="phase-file-meta"><time datetime="${escape(report.publishedAt)}">${escape(when)}</time><span>${escape(count)}</span><span aria-hidden="true">↗</span></span>
     </span>
   </a>`;

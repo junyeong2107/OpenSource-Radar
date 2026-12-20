@@ -424,6 +424,7 @@ export function mountIntro(root) {
         <a href="#discovery">기술 탐색 <span aria-hidden="true">↓</span></a>
         <button type="button" data-intro-start aria-controls="phase64-play" aria-expanded="false">배 조립하기</button>
       </div>
+        <a class="phase64-overview-link" href="/overview">통합 대시보드 <span aria-hidden="true">↗</span></a>
     </div>
     <div class="phase64-playfield" id="phase64-play" role="group" aria-label="해안의 배 조각" hidden>
       ${pieces.map((piece, index) => `<button class="phase64-piece" type="button" data-intro-piece="${index}" aria-label="${piece.label} 조각" aria-pressed="false"></button>`).join('')}

@@ -102,3 +102,18 @@
   .phase64-panel { left: 12px; right: 12px; bottom: 12px; gap: 8px; }
   .phase64-panel button { margin-left: auto; }
 }
+.phase64-copy .phase64-overview-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .5em;
+  width: max-content;
+  padding-inline: 9px;
+  margin-block-start: 4px;
+  color: var(--shore-ink);
+  border-radius: 4px;
+  background: #e0dcd3d9;
+  font-size: .875rem;
+  font-weight: 650;
+  text-underline-offset: .25em;
+}

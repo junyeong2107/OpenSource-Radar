@@ -27,7 +27,7 @@ const sourceList = list => list?.length ? `<ul class="rows">${list.map(s=>`<li>$
 const textFields = (o, fields) => Object.entries(fields).filter(([k])=>o[k] !== undefined && o[k] !== null && o[k] !== "")
   .map(([k,label])=>`<div><h3>${esc(label)}</h3><p>${esc(o[k])}</p></div>`).join("");
 const panel = (title,body,tools="") => `<section class="panel"><div class="panel-head"><h2>${esc(title)}</h2>${tools}</div>${body}</section>`;
-const keyValue = rows => `<dl class="key-value">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+const keyValue = (rows,className="key-value") => `<dl class="${className}">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
 
 const buttons = (options,selected,action) => `<div class="segment">${options.map(([v,label])=>btn(label,action,`data-value="${esc(v)}" aria-pressed="${String(v)===String(selected)}"`)).join("")}</div>`;
 

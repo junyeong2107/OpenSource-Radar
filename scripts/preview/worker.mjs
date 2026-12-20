@@ -2,8 +2,8 @@ import app from './radar-build.mjs';
 import {fixture} from './preview-fixture.mjs';
 
 const owner='radar-preview-seed@example.test';
-const reads=new Set(['/api/projects','/api/relations','/api/reports','/api/ideas']);
-const pages=new Set(['/','/search','/technical','/applications','/combinations','/monetization','/ideas','/reports','/new','/trending','/underrated']);
+const reads=new Set(['/api/overview','/api/projects','/api/relations','/api/reports','/api/ideas']);
+const pages=new Set(['/','/overview','/search','/technical','/applications','/combinations','/monetization','/ideas','/reports','/new','/trending','/underrated']);
 const files=/^\/(?:phase64[a-z.-]*\.(?:js|css)|(?:radar|export)\.js|(?:radar|workspace)\.css|icon\.svg)$/;
 const detail=/^\/(?:api\/)?(?:projects|reports)\/[^/]+$/;
 let ready;

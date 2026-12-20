@@ -5,16 +5,16 @@ import {query} from "../core/state.js";
 import {reportLabels} from "../common/fields.js";
 
 function reportView(r) {
-  return header(r.title,r.id,`<a href="/reports">보고서 보관함</a>`+btn("내보내기","export-report"))+
+  return header(r.title,"",`<a href="/reports">보고서 보관함</a>`+btn("내보내기","export-report"))+
   `<div class="report-spread">
     <section class="panel report-sheet" aria-labelledby="report-body">
       <div class="panel-head"><h2 id="report-body">상세 보고서</h2><span class="report-type">${esc(reportType(r))}</span></div>
       ${r.summary?`<p class="prose report-summary">${esc(r.summary)}</p>`:""}
       <article class="prose workspace-article">${esc(r.body||"등록된 상세 본문이 없습니다.")}</article>
     </section>
-    <div class="stack">${panel("보고서 정보",keyValue([["작성 시각",time(r.publishedAt)],["분류",pill(reportLabels[r.type])]]))}
+    <aside class="stack" aria-label="보고서 맥락">${panel("보고서 정보",keyValue([["작성 시각",time(r.publishedAt)],["분류",pill(reportLabels[r.type])],["문서 ID",esc(r.id)]]))}
       ${panel("관련 프로젝트",listRows(r.linkedProjects,p=>linkRepo(p)))}${panel("검증 출처",sourceList(r.sources))}
-    </div>
+    </aside>
   </div>`;
 }
 
