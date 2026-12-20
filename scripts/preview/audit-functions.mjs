@@ -77,7 +77,8 @@ async function startFixture() {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-const browser=await chromium.launch({channel:process.env.RADAR_AUDIT_CHANNEL??'chrome',downloadsPath:resolve(output)});
+const executablePath=process.env.RADAR_AUDIT_EXECUTABLE;
+const browser=await chromium.launch({...(executablePath?{executablePath}:{channel:process.env.RADAR_AUDIT_CHANNEL??'chrome'}),downloadsPath:resolve(output)});
 results.browser=await browser.version();
 const origin=await startFixture();
 const emptyOrigin=await startFixture();
@@ -184,6 +185,10 @@ try {
       await page.locator('.lab-status').filter({hasText:`${ordered[index]} · ${count}개`}).waitFor();
       assert.equal(await page.locator('.lab-table tbody tr').count(),count,view);
     }
+    await page.locator('[data-lab-layout="cards"]').click();
+    await page.locator('.lab-project-cards').waitFor();
+    await page.locator('[data-lab-layout="table"]').click();
+    await page.locator('.lab-table').waitFor();
     await page.locator('[data-lab-view="priority"]').click();
     await page.locator('[data-lab-all]').click();
     await page.getByRole('heading',{name:'통합 검색',exact:true}).waitFor();
@@ -192,7 +197,7 @@ try {
     await priority.locator('[name="language"]').fill('TypeScript');
     await priority.getByRole('button',{name:'필터 적용'}).click();
     await page.waitForURL(/language=TypeScript/);
-    await page.locator('main tbody tr').first().waitFor();
+    await page.getByRole('heading',{name:'프로젝트 1개',exact:true}).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('priority'),'1','추가 필터가 추천·유망 분류를 유지해야 한다.');
     assert.equal(await page.locator('main tbody tr').count(),1);
     await page.getByRole('button',{name:'언어 · TypeScript 해제'}).click();
@@ -222,6 +227,30 @@ try {
     return '최근·신규·추천·급상승·저평가·관심 및 세부 메뉴 일곱 곳';
   });
 
+  await audit('공개 통합 대시보드와 모바일·태블릿',async()=>{
+    const guest=await anonymous.newPage();
+    try {
+      for (const width of [390,768]) {
+        await guest.setViewportSize({width,height:900});
+        await guest.goto(origin+'/overview');
+        await guest.getByRole('heading',{name:'통합 대시보드',exact:true}).waitFor();
+        assert.equal(await guest.evaluate(()=>document.documentElement.scrollWidth),width);
+        const ticks=await guest.locator('.overview-discovery svg text[text-anchor="end"]').allTextContents();
+        assert.ok(ticks.length>=2&&ticks.every(tick=>/^\d[\d,]*$/.test(tick)));
+        const chartPanel=guest.locator('.overview-discovery .panel');
+        assert.ok(await chartPanel.evaluate(el=>el.clientHeight-el.querySelector('.chart-scroll').clientHeight<210));
+        assert.equal(await guest.locator('a[href="/database"]:visible').count(),0);
+        await guest.getByRole('link',{name:'전체 보고서'}).click();
+        await guest.waitForURL(origin+'/reports');
+        await guest.goBack();
+        await guest.getByRole('heading',{name:'통합 대시보드',exact:true}).waitFor();
+        await guest.reload();
+        await guest.getByRole('heading',{name:'통합 대시보드',exact:true}).waitFor();
+      }
+    } finally {await guest.close();}
+    return '390px·768px 가로 넘침, 정수 눈금, 공용 메뉴, 뒤로 가기·새로고침';
+  });
+
   await audit('통합 검색·필터·정렬·비교',async()=>{
     await navigate('/search','통합 검색');
     await page.keyboard.press('Control+k');
@@ -230,6 +259,7 @@ try {
     await page.locator('#quick').press('Enter');
     await page.getByRole('heading',{name:'일치하는 보고서'}).waitFor();
     await page.getByRole('heading',{name:'관련 연구 아이디어'}).waitFor();
+    await page.getByText('조건 선택',{exact:true}).click();
     const filter=page.locator('[data-form="filters"]');
     await filter.locator('[name="q"]').clear();
     await filter.locator('[name="language"]').fill('TypeScript');
@@ -374,7 +404,7 @@ try {
     await page.locator('[data-action="report-type"][data-value="weekly"]').click();
     await page.getByText('등록된 자료가 없습니다.',{exact:true}).waitFor();
     await page.locator('[data-action="report-type"][data-value=""]').click();
-    await page.locator('.phase-file').first().waitFor();
+    await page.locator('main a[href^="/reports/"]:visible').first().waitFor();
     await click('export-reports');
     const grouped=await download(()=>page.locator('[data-value="xlsx"]').click(),'reports.xlsx');
     assert.ok((await readFile(grouped)).includes(Buffer.from(fixture.reports[1].title)));
@@ -411,6 +441,13 @@ try {
     } finally {await page.emulateMedia({media:'screen'});}
     assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
     assert.match(bytes.toString('latin1'),/\/Type\s*\/Page\b/);
+    if (executablePath) {
+      const response=await owner.request.get(origin+'/audit-report.pdf');
+      assert.equal(response.status(),200);
+      assert.equal(response.headers()['content-type'],'application/pdf');
+      assert.deepEqual(await response.body(),bytes);
+      return 'CSV·XLSX 한글 본문, 인쇄 DOM에서 PDF 저장과 재다운로드 바이트 일치';
+    }
     const read=await owner.newPage();
     try {
       const response=await read.goto(origin+'/audit-report.pdf');
@@ -439,6 +476,7 @@ try {
     await form.locator('[name="type"]').selectOption('combination');
     await form.getByRole('button',{name:'검색'}).click();
     await board.getByRole('heading',{name:'이벤트와 추적 수집기 연동'}).waitFor();
+    await board.locator('.idea-card').nth(1).waitFor({state:'detached'});
     assert.equal(await board.locator('.idea-card').count(),1);
     await page.locator('[data-action="idea-layout"][data-value="list"]').click();
     const list=page.locator('.idea-list');
@@ -583,7 +621,7 @@ try {
       assert.equal(response.status(),200);
       return (await response.json()).result;
     }
-    assert.deepEqual((await mcp(owner,'tools/list')).tools.map(tool=>tool.name),['radar_status','radar_write']);
+    assert.deepEqual((await mcp(owner,'tools/list')).tools.map(tool=>tool.name),['radar_status','radar_write','radar_read']);
     const call=(context,name,args={})=>mcp(context,'tools/call',{name,arguments:args});
     assert.equal((await call(visitor,'radar_status')).isError,true);
     const first=JSON.parse((await call(owner,'radar_status')).content[0].text);
@@ -595,6 +633,14 @@ try {
     const rows=await (await owner.request.get(origin+'/api/runs')).json();
     assert.equal(rows.runs.items.filter(run=>run.id==='qa-mcp-error').length,1);
     assert.equal(first.projects,7);
+    const receiptArgs={resource:'receipt',requestId:details.requestId,runIds:['qa-mcp-error'],reportIds:[]};
+    const receipt=await call(owner,'radar_read',receiptArgs);
+    assert.equal(receipt.isError,false);
+    const saved=JSON.parse(receipt.content[0].text);
+    assert.ok(saved.committedAt);
+    assert.equal(saved.runs[0].found,true);
+    assert.equal((await call(visitor,'radar_read',receiptArgs)).isError,true);
+
     return '브라우저 익명/권한과 REST 차단, MCP 목록·조회·동일 요청 중복 방지';
   });
 

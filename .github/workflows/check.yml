@@ -19,7 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run check
   review:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/phase-06.4-frontend-rebuild'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/phase-06.4-frontend-rebuild')
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -67,7 +67,12 @@ jobs:
             copyFileSync(join(modules,"@ffmpeg-installer/linux-x64/ffmpeg"),target);
             chmodSync(target,0o755);
           '
+      - name: Audit features against isolated SQLite
+        env:
+          RADAR_AUDIT_DIR: dist/review-artifacts/functions
+        run: timeout 180 node scripts/preview/audit-functions.mjs
       - name: Verify isolated Preview and record evidence
+        if: github.ref == 'refs/heads/phase-06.4-frontend-rebuild'
         env:
           RADAR_REVIEW_CHANNEL: chrome
           RADAR_REVIEW_BASELINE: https://b5101409-opensource-radar-design-review.junyeong2107-radar-review.workers.dev
@@ -88,6 +93,12 @@ jobs:
           RADAR_DIAGRAM_BASELINE="$RADAR_REVIEW_BASELINE" RADAR_REVIEW_DIR=dist/review-artifacts/diagram timeout 100 node scripts/preview/diagram-layout-review.mjs
           RADAR_REVIEW_URL="$RADAR_REVIEW_BASELINE" RADAR_UX_CAPTURE_ONLY=1 RADAR_REVIEW_DIR=dist/review-artifacts/ux-before timeout 100 node scripts/preview/ux-review.mjs
           RADAR_REVIEW_DIR=dist/review-artifacts/ux-after timeout 100 node scripts/preview/ux-review.mjs
+      - name: Read existing Preview for this commit
+        if: github.ref == 'refs/heads/main' && vars.RADAR_PREVIEW_ENABLED == 'true'
+        env:
+          RADAR_REVIEW_URL: ${{ vars.RADAR_PREVIEW_URL }}
+          RADAR_REVIEW_READ_ONLY: '1'
+        run: node scripts/preview/verify-public.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -124,7 +135,9 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           [[ "$PREVIEW_URL" =~ ^https://phase-06-4-review-opensource-radar-design-review\.[a-z0-9-]+\.workers\.dev/?$ ]]
           config=dist/review-worker/wrangler.preview.json
-          npx --yes wrangler@4.171.1 d1 migrations apply PREVIEW_DB --remote --config "$config"
-          npx --yes wrangler@4.171.1 preview --config "$config" --name phase-06-4-review --ignore-base-config --json --message "$GITHUB_SHA" | tee "$RUNNER_TEMP/radar-preview-deploy.json"
+          if ! curl --fail --silent --max-time 8 --head "$PREVIEW_URL" | tr -d '\r' | grep -iFx "x-radar-review-commit: $GITHUB_SHA" >/dev/null; then
+            npx --yes wrangler@4.171.1 d1 migrations apply PREVIEW_DB --remote --config "$config"
+            npx --yes wrangler@4.171.1 preview --config "$config" --name phase-06-4-review --ignore-base-config --json --message "$GITHUB_SHA" | tee "$RUNNER_TEMP/radar-preview-deploy.json"
+          fi
           RADAR_REVIEW_URL="$PREVIEW_URL" node scripts/preview/verify-public.mjs
           printf '### Design Preview\n\n[%s](%s)\n\nCommit `%s`\n' "$PREVIEW_URL" "$PREVIEW_URL" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

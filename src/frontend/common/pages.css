@@ -370,9 +370,8 @@ dialog:has([data-report-export-count]) .key-value { margin-bottom: 12px; }
 .overview-metrics > a > span:first-child { grid-column: 1/-1; font-size: .85rem; color: var(--muted); }
 .overview-metrics > a > span:last-child { align-self: end; color: var(--accent); }
 .overview-metrics strong { font-size: clamp(1.65rem,3vw,2.15rem); line-height: 1.15; font-variant-numeric: tabular-nums; }
-.overview-grid { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); gap: 14px; }
+.overview-grid { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr); align-items: start; gap: 14px; }
 .overview-grid > * { min-width: 0; }
-.overview-grid .panel { height: 100%; }
 .overview-grid .panel-head { min-height: 42px; padding-bottom: 9px; border-bottom: 1px solid var(--line); }
 .overview-grid .panel-head h2 { font-size: clamp(1rem,1.55vw,1.2rem); }
 .overview-grid .rows { margin-top: 2px; }
@@ -384,7 +383,7 @@ dialog:has([data-report-export-count]) .key-value { margin-bottom: 12px; }
 .overview-report, .overview-relation { width: 100%; min-width: 0; }
 .overview-report > a, .overview-relation strong { display: block; margin-block: 5px; font-weight: 650; }
 .overview-report :is(time,p),.overview-relation > div { font-size: .84rem; color: var(--muted); }
-.overview-report p { margin: 0; overflow-wrap: anywhere; }
+.overview-report p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .overview-report time { margin-inline-start: 5px; }
 .overview-trend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .overview-bars { list-style: none; padding: 0; margin: 13px 0 0; display: grid; gap: 11px; }
