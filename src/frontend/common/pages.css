@@ -416,6 +416,7 @@ dialog:has([data-report-export-count]) .key-value { margin-bottom: 12px; }
 .phase64-shell .idea-lane { border-top: 2px solid var(--line); }
 .phase64-shell .idea-lane:has([data-state="building"]) { border-top-color: var(--accent); }
 .phase64-shell .idea-card h3 { line-height: 1.35; overflow-wrap: anywhere; }
+.phase64-shell .idea-result-meta { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 12px; font-size: .85rem; }
 .phase64-shell .db-state { margin-block-end: 4px; }
 .phase64-shell .db-state .metric dd { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .phase64-shell .db-state ~ .two { align-items: start; }
