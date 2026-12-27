@@ -2,6 +2,11 @@
 
 아래 번호는 실제 ChatGPT Sites 저장 버전입니다. GitHub 릴리스 버전은 안정 버전의 공개 시점에 별도로 기록합니다.
 
+## Phase 07.5–07.6 · 개발 후보 및 운영 반영 준비
+
+- 공개 보고서 정책을 연관 날짜 검색에 적용하고, JSON 요청 미디어 유형 오류와 손상 보고서 조회 오류를 수정했습니다. GitHub Actions의 Test·Review·Preview가 통과했습니다. [개발 커밋](https://github.com/junyeong2107/OpenSource-Radar/commit/b2b881dfa6dc005d14f5f46ffaaebae628a343ad) · [CI 결과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/52057610814)
+- 기존 운영 버전은 Sites v13입니다. 최신 전체 백업의 격리 복원 검증을 마쳤으며, Work 07이 실제 배포와 결과 확인을 맡습니다. Work 예약은 사용자의 지시에 따라 중지 상태입니다. [통합 검수](docs/testing/phase-07.6-release-readiness.md)
+
 ## Sites 버전 11 · Phase 06.9.8.2 · 2026-12-14
 
 - 공통 UI와 화면 전환, 연결 연구 조작, 보관함 전체 검색, 커서 페이지 이동 및 소유자 DB 관리를 기존 운영 사이트에 반영했습니다. [GitHub 코드 커밋](https://github.com/junyeong2107/OpenSource-Radar/commit/5b1cc27)
