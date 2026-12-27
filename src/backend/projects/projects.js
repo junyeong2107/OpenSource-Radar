@@ -1,7 +1,7 @@
 import {all, conditionSet, dayMs, json, pageRows, paging, rowData, searchIn, searchTerms} from "../database/query.js";
 import {projectConditions, projectNames} from "./filters.js";
 import {id, list, repo} from "../core/validation.js";
-import {publicReportArgs, publicReportsCte} from "../reports/publication.js";
+import {publicReportArgs, publicReportsCte, publicReportsSource, validReportRow} from "../reports/publication.js";
 import {reportPreview} from "../reports/reports.js";
 import {relationOptions} from "../research/research.js";
 import {fail} from "../core/http.js";
@@ -35,9 +35,9 @@ function growthValue(p, row, metric) {
 }
 const velocitySql = `CASE WHEN ${json("firstPublicAt")}<=clock.at THEN
   ${json("stars")}/max(1,(julianday(clock.at)-julianday(${json("firstPublicAt")}))) END`;
-function growthCte(filter, now, period) {
-  const params=[now, `-${period} days`, `-${growthPeriods.get(period)} hours`,...filter.args];
-  const query=`WITH clock(at,age,lag) AS (VALUES (?,?,?)), points AS MATERIALIZED (
+function growthCte(filter, now, period, reportArgs=[]) {
+  const params=[...reportArgs,now, `-${period} days`, `-${growthPeriods.get(period)} hours`,...filter.args];
+  const query=`WITH ${filter.usesPublicReports ? publicReportsSource+", " : ""}clock(at,age,lag) AS (VALUES (?,?,?)), points AS MATERIALIZED (
     SELECT p.id,p.repo,p.data,p.updated_at,${velocitySql} AS velocity,
       ${growthProjection("stars")}, ${growthProjection("forks")}
     FROM projects p CROSS JOIN clock ${filter.where()}
@@ -85,7 +85,8 @@ async function projectsPage(db, params) {
   const field=params.get("sort"), sort=Object.hasOwn(sorts,field)?sorts[field]:sorts[fallback];
   const direction=params.get("dir")==="asc"?"ASC":"DESC";
   const order=`ORDER BY sort_value IS NULL,sort_value COLLATE ${field==="repo"?"NOCASE":"BINARY"} ${direction},result.updated_at DESC,result.id ASC`;
-  const g=ranking?growthCte(f,now,growthPeriods.has(period)?period:1):null;
+  const reportArgs=f.usesPublicReports ? await publicReportArgs(db) : [];
+  const g=ranking?growthCte(f,now,growthPeriods.has(period)?period:1,reportArgs):null;
   const candidates=g?"FROM deltas p WHERE starDelta IS NOT NULL OR forkDelta IS NOT NULL OR velocity IS NOT NULL":
     `FROM projects p ${f.where()}`;
   const full=params.get("full")==="1";
@@ -99,10 +100,12 @@ async function projectsPage(db, params) {
       LEFT JOIN paged result ON 1=1 ${order}`,...g.params,page.size+1,page.offset);
     return {...pageRows(rows[0].id===null?[]:rows,page,r=>previewProject(r,full)),total:rows[0].total};
   }
+  const cte=f.usesPublicReports ? publicReportsCte+" " : "";
+  const args=[...reportArgs,...f.args];
   const [rows,count]=await db.batch([
-    db.prepare(`SELECT ${fields} FROM (SELECT p.id,p.data,p.updated_at,${sort} AS sort_value ${candidates}
-      ORDER BY sort_value IS NULL,sort_value COLLATE ${field==="repo"?"NOCASE":"BINARY"} ${direction},p.updated_at DESC,p.id ASC LIMIT ? OFFSET ?) result ${order}`).bind(...f.args,page.size+1,page.offset),
-    db.prepare(`SELECT count(*) AS total ${candidates}`).bind(...f.args),
+    db.prepare(`${cte}SELECT ${fields} FROM (SELECT p.id,p.data,p.updated_at,${sort} AS sort_value ${candidates}
+      ORDER BY sort_value IS NULL,sort_value COLLATE ${field==="repo"?"NOCASE":"BINARY"} ${direction},p.updated_at DESC,p.id ASC LIMIT ? OFFSET ?) result ${order}`).bind(...args,page.size+1,page.offset),
+    db.prepare(`${cte}SELECT count(*) AS total ${candidates}`).bind(...args),
   ]);
   return {...pageRows(rows.results,page,r=>previewProject(r,full,previewFields)),total:count.results[0].total};
 }
@@ -172,7 +175,7 @@ async function dashboardData(db, params) {
       (SELECT count(*) FROM ideas WHERE json_extract(data,'$.createdAt')>=bounds.today AND json_extract(data,'$.createdAt')<bounds.until AND json_extract(data,'$.type')='monetization') AS monetization,
       (SELECT max(at) FROM writes) AS updatedAt FROM projects p CROSS JOIN bounds`).bind(today,until),
     discoveryQuery(db,window),
-    db.prepare(`SELECT json_object('id',r.id,'title',${json("title","r")},'type',${json("type","r")}) AS data FROM reports r ORDER BY r.published_at DESC,r.id LIMIT 6`),
+    db.prepare(`SELECT json_object('id',r.id,'title',${json("title","r")},'type',${json("type","r")}) AS data FROM reports r WHERE ${validReportRow} ORDER BY r.published_at DESC,r.id LIMIT 6`),
     db.prepare(priorityRows),
     db.prepare(`${g.query}, sample AS MATERIALIZED (
       SELECT * FROM deltas WHERE starDelta>0 OR forkDelta>0 ORDER BY coalesce(starDelta,0) DESC,updated_at DESC,id LIMIT 5

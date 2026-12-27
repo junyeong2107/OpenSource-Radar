@@ -12,7 +12,8 @@ const headers = {
 const respond = (data, status = 200) => Response.json(data, {status, headers});
 
 async function readJson(req, limit = 1000000) {
-  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) fail("application/json 형식이 필요합니다.",415);
+  const mediaType = req.headers.get("content-type")?.split(";",1)[0].trim().toLowerCase();
+  if (mediaType !== "application/json") fail("application/json 형식이 필요합니다.",415);
   if (Number(req.headers.get("content-length")) > limit) fail("전송 용량을 초과했습니다.",413);
   const reader = req.body?.getReader();
   if (!reader) fail("JSON 입력이 필요합니다.");

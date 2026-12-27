@@ -17,15 +17,12 @@ const reportReview = {
 const reviewedReportIds = JSON.stringify(Object.keys(reportReview));
 
 async function publicReport(row) {
-  const review=Object.hasOwn(reportReview,row.id) ? reportReview[row.id] : null;
-  if (!review) {
-    const report=rowData(row);
-    return report.id===row.id ? report : null;
-  }
-  const [publishedAt,length,digest,ranges] = review;
   let report;
   try { report=rowData(row); } catch { return null; }
-  if (row.published_at!==publishedAt || typeof report?.body!=="string") return null;
+  if (report?.id!==row.id) return null;
+  if (!Object.hasOwn(reportReview,row.id)) return report;
+  const [publishedAt,length,digest,ranges] = reportReview[row.id];
+  if (row.published_at!==publishedAt || typeof report.body!=="string") return null;
   const characters=Array.from(report.body);
   if (characters.length!==length || await hash(report)!==digest) return null;
   return ranges ? {...report,
@@ -36,11 +33,15 @@ async function publicReport(row) {
 
 // Reviewed IDs never fall back to stored JSON, even if the underlying row
 // changes between validation and the query that consumes this projection.
-const publicReportsCte = `WITH public_reports(id,published_at,data) AS (
-  SELECT id,published_at,data FROM reports
-    WHERE id NOT IN (SELECT value FROM json_each(?)) AND json_extract(data,'$.id')=id
+// SQLite does not guarantee evaluation order for AND terms. CASE gates JSON access.
+const validReportRow = `CASE WHEN json_valid(r.data) THEN
+  json_type(r.data,'$.id')='text' AND json_extract(r.data,'$.id')=r.id ELSE 0 END`;
+const publicReportsSource = `public_reports(id,published_at,data) AS (
+  SELECT r.id,r.published_at,r.data FROM reports r
+    WHERE r.id NOT IN (SELECT value FROM json_each(?)) AND (${validReportRow})
   UNION ALL SELECT json_extract(value,'$.id'),json_extract(value,'$.publishedAt'),value FROM json_each(?)
 )`;
+const publicReportsCte = "WITH " + publicReportsSource;
 
 async function publicReportArgs(db) {
   const reviewed=await all(db,"SELECT id,published_at,data FROM reports WHERE id IN (SELECT value FROM json_each(?))",reviewedReportIds);
@@ -91,4 +92,4 @@ function validatePublicReport(report) {
   }
 }
 
-export {publicReport, publicReportArgs, publicReportsCte, validatePublicReport};
+export {publicReport, publicReportArgs, publicReportsCte, publicReportsSource, validReportRow, validatePublicReport};

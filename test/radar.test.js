@@ -41,6 +41,135 @@ const sample={
   runs:[{id:"qa-run",status:"success",at:past,nextAt:"2026-12-08T09:20:00+09:00",newCount:2,dataStatus:"확인"}],
 };
 const testOwner = "owner@example.test";
+test("OSR-001 applies report publication to all linked project date filters",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  const date="2026-12-07";
+  const at=date+"T06:00:13.000Z";
+  const open="audit/public-report", hidden="audit/hidden-report";
+  const projects=[open,hidden].map(repo=>({repo,language:"Java",stars:12,firstPublicAt:"2026-12-01T00:00:00Z"}));
+  const reports=[{id:"visible-report",title:"Visible",type:"daily",publishedAt:at,projects:[open]}];
+  const ideas=[open,hidden].map((repo,i)=>({id:"audit-idea-"+i,title:"Shared topic",projects:[repo]}));
+  assert.equal((await call(db,"/api/write",{schemaVersion:1,requestId:"osr-001",projects,reports,ideas})).res.status,200);
+  const rows=(await call(db,"/api/projects?limit=2")).data.items;
+  const hiddenId=rows.find(p=>p.repo===hidden).id;
+  db.prepare("INSERT INTO reports VALUES (?,?,?)").bind("daily-20261207",at,JSON.stringify({
+    id:"daily-20261207",title:"Synthetic",type:"daily",body:"x".repeat(904),projects:[hidden],publishedAt:at
+  })).run();
+  db.prepare("INSERT INTO report_projects VALUES (?,?)").bind("daily-20261207",hiddenId).run();
+  // Exercise both the normalized link (hidden row above) and the legacy repo array.
+  db.prepare("DELETE FROM report_projects WHERE report_id=?").bind("visible-report").run();
+  const query=`reportFrom=${date}&reportTo=${date}&language=Java&metrics=1&limit=1`;
+  for (const email of [null,testOwner]) {
+    for (const view of ["","&view=trending&sort=velocity","&view=archive"]) {
+      const path="/api/projects?"+query+view+"&q=audit";
+      const {res,data}=await call(db,path,undefined,email);
+      assert.equal(res.status,200);
+      assert.deepEqual(data.items.map(p=>p.repo),[open]);
+      assert.equal(data.total,1);
+      assert.equal(data.hasNext,false);
+      assert.match(res.headers.get("server-timing"),view.includes("trending")?/sql_statements;desc="2"/:/sql_statements;desc="3"/);
+      const next=(await call(db,path+"&page=2",undefined,email)).data;
+      assert.deepEqual(next.items,[]);
+      assert.equal(next.total,1);
+    }
+    for (const view of ["","&view=archive"]) {
+      const {res,data}=await call(db,"/api/ideas?"+query+view+"&q=Shared",undefined,email);
+      assert.equal(res.status,200);
+      assert.deepEqual(data.items.map(i=>i.id),["audit-idea-0"]);
+      if(view)assert.equal(data.total,1);
+    }
+    const reportList=await call(db,"/api/reports?view=search&reportFrom="+date+"&reportTo="+date+"&q=audit",undefined,email);
+    assert.equal(reportList.res.status,200);
+    assert.deepEqual(reportList.data.items.map(r=>r.id),["visible-report"]);
+  }
+});
+
+test("OSR-002 accepts the exact JSON media type and preserves HTTP and MCP errors",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  async function send(path,type,body,options={}) {
+    return worker.fetch(new Request("https://radar.test"+path,{
+      method:options.method??"POST", body,
+      headers:{"oai-authenticated-user-id":"test-owner","oai-authenticated-user-email":testOwner,
+        ...(type?{"content-type":type}:{}),...options.headers}
+    }),{DB:db,RADAR_OWNER_EMAIL:testOwner});
+  }
+  const rpc=JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"radar_status"}});
+  const input=JSON.stringify(sample);
+  for(const type of ["application/json","Application/JSON ; charset=UTF-8"]) {
+    assert.equal((await send("/api/write",type,input)).status,200);
+    const response=await send("/mcp",type,rpc);
+    assert.equal(response.status,200);
+    assert.equal((await response.json()).result.isError,false);
+  }
+  for(const [type,body,status] of [
+    ["application/jsonp",input,415],["application/jsonfoo; charset=utf-8",input,415],
+    ["text/json",input,415],["application/json, text/plain",input,415],
+    [null,undefined,415],["application/json",undefined,400],["application/json","",400],
+    ["application/json","{bad",400],["application/json"," ".repeat(1000001),413]
+  ]) assert.equal((await send("/api/write",type,body)).status,status,String(type));
+  assert.equal((await send("/api/write","application/json",input,{headers:{"content-length":"1000001"}})).status,413);
+  assert.equal((await send("/api/write","application/json",undefined,{method:"PUT"})).status,404);
+  assert.equal((await send("/mcp","application/jsonp",rpc)).status,415);
+  assert.equal((await send("/api/write","application/json",input,{headers:{origin:"https://other.example"}})).status,403);
+});
+
+test("OSR-003 isolates damaged report records from valid lists and details",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  assert.equal((await call(db,"/api/write",sample)).res.status,200);
+  const project=(await call(db,"/api/projects")).data.items.find(p=>p.repo===sample.projects[0].repo);
+  const broken=[["bad-json","{"],["null-json","null"],["array-json","[]"],["string-json",'"bad"'],
+    ["number-json","7"],["bool-json","true"],["wrong-id",'{"id":"different"}'],
+    ["daily-20261207",JSON.stringify({id:"daily-20261207",body:"x".repeat(904),publishedAt:"2026-12-07T06:00:13.000Z"})]];
+  for(const [id,data] of broken) {
+    db.prepare("INSERT INTO reports VALUES (?,?,?)").bind(id,"2026-12-07T06:00:13.000Z",data).run();
+    db.prepare("INSERT INTO report_projects VALUES (?,?)").bind(id,project.id).run();
+  }
+  for(const email of [null,testOwner]) {
+    for(const view of ["","?view=archive","?view=search","?view=workspace"]) {
+      const {res,data}=await call(db,"/api/reports"+view,undefined,email);
+      assert.equal(res.status,200,view);
+      assert.deepEqual(data.items.map(r=>r.id),["qa-report"]);
+      if(view==="?view=archive")assert.equal(data.total,1);
+    }
+    const overview=await call(db,"/api/overview",undefined,email);
+    assert.equal(overview.res.status,200);
+    assert.equal(overview.data.counts.reports,1);
+    const detail=await call(db,"/api/projects/"+project.id,undefined,email);
+    assert.equal(detail.res.status,200);
+    assert.deepEqual(detail.data.reports.map(r=>r.id),["qa-report"]);
+    assert.equal((await call(db,"/api/reports/qa-report",undefined,email)).res.status,200);
+    for(const [id] of broken) assert.equal((await call(db,"/api/reports/"+id,undefined,email)).res.status,404,id);
+  }
+  for(const path of ["/api/state","/api/dashboard"]) {
+    const {res,data}=await call(db,path);
+    assert.equal(res.status,200);
+    assert.ok(data.reports.some(r=>r.id==="qa-report"));
+    assert.ok(!data.reports.some(r=>r.id==="bad-json"||r.id==="null-json"));
+  }
+  assert.equal((await call(db,"/api/backup")).data.tables.reports.length,broken.length+1);
+});
+
+test("a late SQL failure rolls back data and permits the identical request to be retried",async t=>{
+  const db=binding(":memory:");
+  t.after(()=>db.close());
+  db.prepare(`CREATE TRIGGER audit_failure BEFORE INSERT ON writes
+    BEGIN SELECT RAISE(ABORT,'isolated write failure'); END`).run();
+  const rejected=await call(db,"/api/write",sample);
+  assert.equal(rejected.res.status,500);
+  for(const table of ["projects","reports","ideas","relations","runs","writes"]) {
+    assert.equal((await db.prepare(`SELECT count(*) AS count FROM ${table}`).first()).count,0,table);
+  }
+  assert.equal((await db.prepare("SELECT version FROM radar_state WHERE id=1").first()).version,0);
+  db.prepare("DROP TRIGGER audit_failure").run();
+  const retry=await call(db,"/api/write",sample);
+  assert.equal(retry.res.status,200);
+  assert.equal(retry.data.repeated,false);
+  assert.equal((await call(db,"/api/write",sample)).data.repeated,true);
+});
+
 async function call(DB,path,input,email=testOwner) {
   const headers = new Headers();
   if (email) {
@@ -231,6 +360,13 @@ test("MCP는 소유자만 기존 자료를 조회하고 요청과 실제 저장 
   assert.equal(actual.data.committedAt,saved.data.updatedAt);
   assert.deepEqual(actual.data.runs,[{id:runId,found:true,reportIds:[reportId]},{id:"missing-run",found:false,reportIds:[]}]);
   assert.deepEqual(actual.data.reports,[{id:reportId,found:true},{id:"missing-report",found:false}]);
+  const otherWrite=await tool("radar_write",{schemaVersion:1,requestId:"independent-receipt",
+    ideas:[{id:"unrelated-idea",title:"독립 요청"}]});
+  assert.equal(otherWrite.isError,false);
+  const independent=await tool("radar_read",{...receipt,requestId:"independent-receipt"});
+  assert.equal(independent.data.committedAt,otherWrite.data.updatedAt);
+  assert.deepEqual(independent.data.runs,actual.data.runs);
+  assert.deepEqual(independent.data.reports,actual.data.reports);
   assert.equal((await tool("radar_read",{...receipt,requestId:"different-request"})).data.committedAt,null);
   assert.equal((await tool("radar_read",{resource:"runs",id:runId})).data.id,runId);
   assert.equal((await tool("radar_read",{resource:"runs",id:"missing-run"})).data.status,404);
