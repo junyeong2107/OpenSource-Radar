@@ -3,6 +3,7 @@ import {archiveRows, archiveWindow, workspacePeriod} from "../database/archive.j
 import {id} from "../core/validation.js";
 import {projectConditions, projectNames} from "../projects/filters.js";
 import {fail} from "../core/http.js";
+import {publicReportArgs, publicReportsCte} from "../reports/publication.js";
 
 async function ideasPageData(db, params) {
   const page=paging(params,"ideaPage"), f=conditionSet();
@@ -19,11 +20,14 @@ async function ideasPageData(db, params) {
   const linked="FROM projects p WHERE p.id IN (SELECT value FROM json_each(i.data,'$.projectIds'))";
   let fields=`coalesce(${json("title","i")},'')||' '||coalesce(${json("body","i")},'')`;
   if (archive) fields+=`||' '||coalesce((SELECT group_concat(p.repo,' ') ${linked}), '')`;
-  linkedSearch(f,text,fields,linked,projectConditions(params,{includeText:false}),"p.repo");
+  const filter=projectConditions(params,{includeText:false});
+  linkedSearch(f,text,fields,linked,filter,"p.repo");
+  const cte=filter.usesPublicReports ? publicReportsCte+" " : "";
+  const cteArgs=filter.usesPublicReports ? await publicReportArgs(db) : [];
   const where=f.where();
-  const result=archive ? await archiveRows(db,{page,window,columns:"i.data",base:where,args:f.args,alias:"i",orderAt:"i.updated_at"})
-    : pageRows(await all(db,`SELECT i.data FROM ideas i ${where} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`,
-      ...f.args,page.size+1,page.offset),page);
+  const result=archive ? await archiveRows(db,{page,window,cte,cteArgs,columns:"i.data",base:where,args:f.args,alias:"i",orderAt:"i.updated_at"})
+    : pageRows(await all(db,`${cte}SELECT i.data FROM ideas i ${where} ORDER BY i.updated_at DESC,i.id LIMIT ? OFFSET ?`,
+      ...cteArgs,...f.args,page.size+1,page.offset),page);
   if (result.stale) return result;
   return {...result,projects:await projectNames(db,result.items.flatMap(i=>i.projectIds))};
 }

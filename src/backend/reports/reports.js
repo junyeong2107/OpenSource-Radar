@@ -41,7 +41,7 @@ async function reportsPageData(db, params) {
     ORDER BY r.published_at DESC,r.id ASC LIMIT ? OFFSET ?`;
   const map=includeLinks ? row=>({...rowData(row),linkedProjects:JSON.parse(row.links)}) : rowData;
   if (archive) return archiveRows(db,{page,window,cte:publicReportsCte,columns:reportPreview+projectLinks,
-    base:f.where(),args:f.args,alias:"r",orderAt:"r.published_at",map,reportArgs});
+    base:f.where(),args:f.args,alias:"r",orderAt:"r.published_at",map,cteArgs:reportArgs});
   return pageRows(await all(db,list,...args,page.size+1,page.offset),page,map);
 }
 

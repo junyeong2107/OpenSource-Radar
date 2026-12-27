@@ -2,6 +2,7 @@ import {hash, object} from "../core/serialization.js";
 import {fail} from "../core/http.js";
 import {list} from "../core/validation.js";
 import {rowData} from "./query.js";
+import {validReportRow} from "../reports/publication.js";
 
 const tables = {
   projects: ["id", "github_id", "repo", "updated_at", "data"],
@@ -86,7 +87,7 @@ async function state(db) {
   const periods = [[1, 2], [7, 12], [30, 24]];
   const statements = [
     "SELECT data,updated_at FROM projects ORDER BY updated_at DESC,id",
-    "SELECT json_remove(r.data, '$.body') AS data,(SELECT json_group_array(l.project_id) FROM report_projects l WHERE l.report_id=r.id) AS project_ids FROM reports r ORDER BY r.published_at DESC,r.id",
+    `SELECT json_remove(r.data, '$.body') AS data,(SELECT json_group_array(l.project_id) FROM report_projects l WHERE l.report_id=r.id) AS project_ids FROM reports r WHERE ${validReportRow} ORDER BY r.published_at DESC,r.id`,
     "SELECT data FROM ideas ORDER BY updated_at DESC,id",
     "SELECT project_id,related_id,data FROM relations ORDER BY project_id,related_id",
     "SELECT data FROM runs ORDER BY at DESC,id",

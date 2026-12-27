@@ -37,14 +37,14 @@ async function archiveWindow(db, params, report) {
   }
   return {anchor,at:since,revision,raw,after,kind};
 }
-async function archiveRows(db,{page,window,cte="",columns,base,args,alias,orderAt,map=rowData,reportArgs=[]}) {
+async function archiveRows(db,{page,window,cte="",columns,base,args,alias,orderAt,map=rowData,cteArgs=[]}) {
   const {after,anchor,kind}=window;
   const where=`${base ? " AND" : " WHERE"} ${kind==="reports"
     ? "EXISTS (SELECT 1 FROM reports live WHERE live.id=r.id AND live.rowid <= (SELECT pinned.rowid FROM reports pinned JOIN public_reports visible ON visible.id=pinned.id WHERE pinned.id=?))"
     : "i.rowid <= (SELECT rowid FROM ideas WHERE id=?)"}`;
   const from=`FROM ${kind==="reports"?"public_reports r":"ideas i"} ${base}${where}`;
   const whereAfter=after ? ` AND (${orderAt} < ? OR (${orderAt} = ? AND ${alias}.id > ?))` : "";
-  const filter=[...reportArgs,...args,anchor];
+  const filter=[...cteArgs,...args,anchor];
   const statements=[
     db.prepare(`${cte} SELECT ${columns},${orderAt} AS cursor_at,${alias}.id AS cursor_id ${from}${whereAfter}
       ORDER BY ${orderAt} DESC,${alias}.id ASC LIMIT ?`).bind(...filter,...(after?[after.at,after.at,after.id]:[]),page.size+1),

@@ -30,9 +30,11 @@ function projectConditions(params,{includeText=true, includeReportDates=true}={}
   if (includeReportDates && (params.get("reportFrom") || params.get("reportTo"))) {
     const dates=conditionSet();
     localDateConditions(dates,params,"report","r.published_at");
-    f.add(`EXISTS (SELECT 1 FROM reports r ${dates.where()} AND (
-      EXISTS (SELECT 1 FROM report_projects l WHERE l.report_id=r.id AND l.project_id=p.id)
-      OR EXISTS (SELECT 1 FROM json_each(r.data,'$.projects') n WHERE n.value=p.repo COLLATE NOCASE)))`,...dates.args);
+    const dateFilter=dates.where();
+    f.add(`(p.id IN (SELECT l.project_id FROM public_reports r JOIN report_projects l ON l.report_id=r.id ${dateFilter})
+      OR p.repo COLLATE NOCASE IN (SELECT n.value FROM public_reports r
+        CROSS JOIN json_each(r.data,'$.projects') n ${dateFilter}))`,...dates.args,...dates.args);
+    f.usesPublicReports=true;
   }
   return f;
 }

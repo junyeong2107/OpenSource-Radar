@@ -6,14 +6,14 @@ GitHub에서 발견한 오픈소스, 기술 분석, 프로젝트 간 결합 가�
 
 [OpenSource Radar 운영 사이트](https://opensource-radar.fantasticdogwood33.chatgpt.site) · 공개 연구 자료는 로그인 없이 열람할 수 있으며, 관리·저장·백업은 인증된 소유자만 사용할 수 있습니다.
 
-## 현재 개발 상태 · 2026-12-20
+## 현재 개발 상태
 
 | 구분 | 상태 |
 | --- | --- |
-| 운영 | Sites 버전 12 · 배포 코드 기준 [`c649e89`](https://github.com/junyeong2107/OpenSource-Radar/commit/c649e89315082887e1e667f7572bb7af2fd20d8d) |
-| 개발 | Work 07 운영 배포 이후 후속 검증 진행. [운영 상태와 후속 범위](docs/automation/README.md) |
-| 검증 | 배포 코드 기준 [개발 브랜치 Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/50585528563), [main 회귀 테스트 20개 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/50611216655), 운영 공개 API 및 MCP 조회 확인 |
-| 운영 배포 | 기존 사이트와 D1 유지, 통합 대시보드·UI 개선 및 소유자 MCP `radar_read` 적용. 자동화는 일시 중지 상태 |
+| 운영 | Sites 버전 13 · 이번 병합 전 GitHub 기준 [`0a5ed49`](https://github.com/junyeong2107/OpenSource-Radar/commit/0a5ed49aecedccecb5a2167438ed1c11e4a3d917) |
+| 개발 | Phase 07.5 후보 [`b2b881d`](https://github.com/junyeong2107/OpenSource-Radar/commit/b2b881dfa6dc005d14f5f46ffaaebae628a343ad)의 통합 검수 완료 |
+| 검증 | Node 회귀 테스트 24/24, Chrome 검수 16/16, [GitHub Actions Test·Review·Preview 통과](https://github.com/junyeong2107/OpenSource-Radar/actions/runs/52057610814) |
+| 운영 반영 | 최신 운영 전체 백업의 격리 복원 검증 완료. 실제 Sites 배포와 사후 검증은 Work 07에서 진행합니다. [운영 반영 준비](docs/testing/phase-07.6-release-readiness.md) |
 
 [공개 개발 Preview](https://phase-06-4-review-opensource-radar-design-review.junyeong2107-radar-review.workers.dev/)는 운영과 분리된 예시 자료 환경입니다. 개발 기능은 운영에 반영된 기능과 구분합니다. [상세 변경 이력](CHANGELOG.md)
 
@@ -84,7 +84,7 @@ GitHub는 프로젝트와 변경 근거를 확보하는 출발점으로, AI는 �
 
 OpenSource Radar의 성공 기준은 수집한 저장소나 생성한 보고서의 개수가 아닙니다. 이전에는 알지 못했던 기술을 발견했는지, 연구 결과가 실제 개발에 도움이 되는지, 기존 연구와 새로운 기술을 연결하여 검증 가능한 아이디어를 도출했는지가 더 중요합니다.
 
-현재 웹사이트와 연구 자료의 조회·저장 기반은 구현되어 있습니다. 다만 수집 데이터의 완성도, 연구 품질, 장기 운영 안정성은 추가 검증이 필요한 상태입니다. 자동화는 일시 중지되어 있으며 운영 검증과 별도 승인 이후 재개할 예정입니다.
+현재 웹사이트와 연구 자료의 조회·저장 흐름을 실제로 사용할 수 있는 상용화 이전 단계의 결과물로 정리했습니다. 자동화 예약은 사용자 결정에 따라 일시 중지 상태를 유지합니다. [서비스 기획과 개발 마감](docs/project-closeout.md)
 
 ## 주요 화면과 사용 흐름
 
@@ -126,7 +126,7 @@ flowchart TB
 
 ## 수집과 분석
 
-별도 Work 작업이 GitHub 자료를 조사하고, 확인한 출처·관측 시각·분석을 MCP에 전달합니다. 사이트는 입력 검증, 저장, 이력, 검색 화면을 담당합니다. 운영 연결에서 초기 자료 등록과 상태 조회를 확인했습니다. 예약 실행의 장기 연속성은 추가 확인이 필요합니다. [자동화 운영](docs/automation/README.md)
+별도 Work 작업은 GitHub 자료를 조사하고, 확인한 출처·관측 시각·분석을 MCP에 전달하도록 설계했습니다. 사이트는 입력 검증, 저장, 변경 이력과 검색을 담당합니다. 운영 연결에서 초기 자료 등록과 읽기 응답을 확인했으며, 예약은 사용자의 지시에 따라 일시 중지 상태입니다. [자동화 운영](docs/automation/README.md)
 
 ## 빌드와 실행 검증
 
@@ -165,7 +165,7 @@ npm run check
 | 개인 운영 자료 보호 | 공개 연구 자료와 관리 기능을 분리하고 관리자 API의 비로그인 접근을 차단합니다. 검토 대상 기존 보고서는 원본 JSON의 SHA-256과 공개 범위를 검증하며, 신규 보고서에는 운영 정보 및 자격 증명 검사 규칙을 적용합니다. |
 | 목록 응답 크기 | 보고서 본문을 상세 요청으로 옮기고, 화면이 한 번 읽은 상태를 메모리에 보관합니다. 개선율과 처리량의 실측값은 아직 없습니다. |
 
-운영 환경은 Sites 버전 12와 기존 D1에 연결되어 있습니다. 운영 백업 13개 테이블의 격리 복구에서 SHA-256과 원본 일치 여부를 확인했습니다. 기존 MCP 연결의 읽기 응답과 배포 전후 데이터 건수도 확인했습니다. 수집은 외부 Work 조사 작업이 담당합니다.
+운영 환경은 Sites 버전 13과 기존 D1에 연결되어 있습니다. 최신 운영 백업의 13개 테이블을 격리 복원해 체크섬과 원본 일치를 확인했습니다. 운영 반영 후 데이터 보존 여부를 대조합니다.
 
 | 개발 문서 | 내용 |
 | --- | --- |

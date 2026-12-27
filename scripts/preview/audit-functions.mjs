@@ -645,6 +645,90 @@ try {
     return '브라우저 익명/권한과 REST 차단, MCP 목록·조회·동일 요청 중복 방지';
   });
 
+  await audit('검색 응답 역전, 탐색 취소와 장면 이탈',async()=>{
+    await navigate('/search','통합 검색');
+    const match=url=>url.pathname==='/api/projects'&&url.searchParams.get('q')==='phase75-first';
+    let release;
+    const gate=new Promise(resolve=>{release=resolve;});
+    await page.route(match,async route=>{
+      await gate;
+      await route.continue();
+    },{times:1});
+    async function search(term) {
+      await page.locator('#quick').fill(term);
+      await page.locator('#quick').press('Enter');
+    }
+    try {
+      const intercepted=page.waitForRequest(request=>match(new URL(request.url())));
+      await search('phase75-first');
+      await intercepted;
+      await search(repoAt(0));
+      await page.locator('#content tbody').getByText(repoAt(0),{exact:true}).waitFor();
+      const stale=page.waitForResponse(reply=>match(new URL(reply.url())));
+      release();
+      await (await stale).finished();
+      assert.equal(await page.locator('#quick').inputValue(),repoAt(0));
+      await page.locator('#content tbody').getByText(repoAt(0),{exact:true}).waitFor();
+    } finally {release();await page.unroute(match);}
+
+    await page.goto(origin+'/#discovery');
+    await page.locator('.lab-table').waitFor();
+    const blocked=url=>url.pathname==='/api/projects'&&url.searchParams.get('q')==='phase75-first';
+    let finish;
+    const hold=new Promise(resolve=>{finish=resolve;});
+    const failRequest=page.waitForEvent('requestfailed',{predicate:r=>blocked(new URL(r.url()))}).catch(error=>error);
+    await page.route(blocked,async route=>{
+      await hold;
+      await route.abort().catch(()=>{});
+    },{times:1});
+    try {
+      const input=page.locator('.lab-search [name="q"]');
+      const pending=page.waitForRequest(request=>blocked(new URL(request.url())));
+      await input.fill('phase75-first');
+      await input.press('Enter');
+      await pending;
+      await input.fill(repoAt(0));
+      await input.press('Enter');
+      await page.locator('.lab-table tbody').getByText(repoAt(0),{exact:true}).waitFor();
+      const cancelled=await failRequest;
+      assert.ok(!(cancelled instanceof Error));
+      assert.match(cancelled.failure().errorText,/ERR_ABORTED/);
+    } finally {finish();await page.unroute(blocked);}
+
+    await page.goto(origin+'/');
+    await page.locator('[data-intro-start]').click();
+    await page.locator('[data-intro-piece="0"]').press('Enter');
+    await page.locator('[data-intro-fit]').click();
+    await page.locator('.phase64-dots .is-fitted').first().waitFor();
+    await page.locator('.phase64-actions a').click();
+    await page.locator('#intro').waitFor({state:'hidden'});
+    await page.locator('.workspace-rail .rail-brand').click();
+    await page.locator('#intro canvas').waitFor();
+    assert.equal(await page.locator('.phase64-dots .is-fitted').count(),1);
+    assert.equal(await page.locator('#intro canvas').count(),1);
+    return '이전 응답 무시, 탐색 검색 요청 취소, 인트로 이탈 후 조립 상태 보존';
+  });
+
+  await audit('연구 둘째 페이지 장애와 부분 자료 복구',async()=>{
+    const relations=url=>url.pathname==='/api/relations'&&url.searchParams.get('view')==='research';
+    const inject=async route=>{
+      const url=new URL(route.request().url());
+      if(url.searchParams.get('relationPage')==='2') return route.fulfill({status:503,json:{error:'격리 검수'}});
+      const response=await route.fetch();
+      return route.fulfill({response,json:{...await response.json(),hasNext:true}});
+    };
+    await page.route(relations,inject);
+    try {
+      await page.goto(origin+'/#research');
+      await page.locator('[data-research-partial-retry]').waitFor();
+      await page.locator('.lab-canvas[data-lab-drawn]').waitFor();
+    } finally {await page.unroute(relations,inject);}
+    await page.locator('[data-research-partial-retry]').click();
+    await page.locator('[data-research-partial-retry]').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>!document.querySelector('#research .lab-status')?.textContent.includes('일부 자료'));
+    return '후속 페이지 오류 시 첫 관계 유지, 재시도 복구';
+  });
+
   await audit('없는 프로젝트와 일시 오류 재시도',async()=>{
     await navigate('/projects/radar-audit-missing','자료를 불러올 수 없습니다.');
     await page.getByRole('heading',{name:'요청 결과',exact:true}).waitFor();
